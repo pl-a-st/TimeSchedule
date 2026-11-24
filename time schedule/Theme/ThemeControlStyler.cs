@@ -68,9 +68,6 @@ namespace time_schedule
         /// <summary>Матовые поверхности списков без свободного ввода.</summary>
         private static readonly ConditionalWeakTable<ComboBox, StyledComboBoxSkin> comboBoxSkins =
             new ConditionalWeakTable<ComboBox, StyledComboBoxSkin>();
-        /// <summary>Стрелки штатных NumericUpDown.</summary>
-        private static readonly ConditionalWeakTable<NumericUpDown, StyledNumericSpinner> numericSpinners =
-            new ConditionalWeakTable<NumericUpDown, StyledNumericSpinner>();
 
         /// <summary>Оформляет существующее дерево контролов, сохраняя обработчики, значения и режимы ввода.</summary>
         /// <param name="root">Корневой контейнер.</param>
@@ -210,7 +207,7 @@ namespace time_schedule
         internal static void EnsureInputFrame(Control field)
         {
             if (field == null || field.IsDisposed || field.Parent == null ||
-                field.FindForm() is Form1 ||
+                field.Parent is NumericUpDown || field.FindForm() is Form1 ||
                 !field.Visible || field.Dock != DockStyle.None || field.Parent is FlowLayoutPanel ||
                 field.Parent is TableLayoutPanel ||
                 !(field is DateTimePicker || field is ComboBox || field is TextBox ||
@@ -233,7 +230,7 @@ namespace time_schedule
             StyledInputFrame frame;
             if (field is DateTimePicker) frame = new StyledDatePickerFrame((DateTimePicker)field);
             else if (field is TextBox) frame = new StyledPlainInputFrame((TextBox)field);
-            else frame = new StyledPlainInputFrame((NumericUpDown)field);
+            else frame = new StyledNumericInputFrame((NumericUpDown)field);
             if (!frame.Attach()) { frame.Dispose(); return; }
             inputFrames.Add(field, frame);
             field.Disposed += InputDisposed;
@@ -316,12 +313,6 @@ namespace time_schedule
                     combo.Disposed += InputSkinDisposed;
                     continue;
                 }
-                var number = field as NumericUpDown;
-                if (number != null && !numericSpinners.TryGetValue(number, out _))
-                {
-                    numericSpinners.Add(number, new StyledNumericSpinner(number));
-                    number.Disposed += InputSkinDisposed;
-                }
             }
         }
 
@@ -340,7 +331,7 @@ namespace time_schedule
         {
             if (root is StyledDatePickerSkin || root is StyledNumericSpinner ||
                 root is StyledComboBoxSkin || root is StyledTitleBar) return;
-            if (root is ComboBox || root is NumericUpDown || root is DateTimePicker)
+            if (root is ComboBox || root is DateTimePicker)
                 result.Add(root);
             foreach (Control child in root.Controls) CollectSkinnableFields(child, result);
         }
@@ -351,7 +342,6 @@ namespace time_schedule
             Control field = (Control)sender;
             if (field is DateTimePicker picker) datePickerSkins.Remove(picker);
             else if (field is ComboBox combo) comboBoxSkins.Remove(combo);
-            else if (field is NumericUpDown number) numericSpinners.Remove(number);
             field.Disposed -= InputSkinDisposed;
         }
 
@@ -363,12 +353,28 @@ namespace time_schedule
             return inputFrames.TryGetValue(field, out frame) && !frame.IsDisposed ? (Control)frame : field;
         }
 
-        /// <summary>Находит стандартные поля, оставляя специализированные элементы без изменений.</summary>
+        /// <summary>
+        /// Задаёт внешние границы поля независимо от того, подключена ли к нему визуальная оболочка.
+        /// </summary>
+        /// <param name="field">Исходный WinForms-контрол.</param>
+        /// <param name="bounds">Желаемые внешние границы в координатах родительского контейнера.</param>
+        internal static void SetVisualBounds(Control field, Rectangle bounds)
+        {
+            Control visual = GetVisualControl(field);
+            if (visual == null || visual.IsDisposed) return;
+            visual.Bounds = bounds;
+        }
+
+        /// <summary>Находит самостоятельные поля, не обходя их служебные дочерние элементы.</summary>
         private static void CollectInputFields(Control root, List<Control> fields)
         {
             if (root is StyledTitleBar || root is StyledInputFrame) return;
             if (root is DateTimePicker || root is ComboBox || root is NumericUpDown ||
-                root is TextBox) fields.Add(root);
+                root is TextBox)
+            {
+                fields.Add(root);
+                return;
+            }
             foreach (Control child in root.Controls) CollectInputFields(child, fields);
         }
 

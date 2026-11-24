@@ -2,6 +2,12 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+#if DEBUG
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+#endif
 
 namespace time_schedule
 {
@@ -37,6 +43,10 @@ namespace time_schedule
         {
             Control originalParent = input.Parent;
             if (originalParent == null || originalParent.IsDisposed) return false;
+#if DEBUG
+            if (this is StyledNumericInputFrame && input is NumericUpDown originalNumber)
+                NumericFrameDiagnostics.Capture(originalNumber, this, null, NumericDiagnosticPhase.BeforeAttach);
+#endif
             Rectangle originalBounds = input.Bounds;
             AnchorStyles originalAnchor = input.Anchor;
             int originalTabIndex = input.TabIndex;
@@ -65,12 +75,29 @@ namespace time_schedule
             }
             OnAttached();
             UpdateInputBounds();
+#if DEBUG
+            if (this is StyledNumericInputFrame numericFrame && input is NumericUpDown attachedNumber)
+            {
+                NumericFrameDiagnostics.Capture(attachedNumber, this,
+                    numericFrame.DiagnosticSpinner, NumericDiagnosticPhase.AfterLayout);
+                if (IsHandleCreated)
+                    BeginInvoke(new MethodInvoker(() =>
+                    {
+                        if (!IsDisposed && !attachedNumber.IsDisposed)
+                            NumericFrameDiagnostics.Capture(attachedNumber, this,
+                                numericFrame.DiagnosticSpinner, NumericDiagnosticPhase.AfterShown);
+                    }));
+            }
+#endif
             Invalidate();
             return true;
         }
 
         /// <summary>Позволяет специализированной оболочке завершить подключение к полю.</summary>
         protected virtual void OnAttached() { }
+
+        /// <summary>Внутренние отступы исходного поля от визуальной рамки.</summary>
+        protected virtual Padding InputInsets { get { return new Padding(2); } }
 
         /// <summary>Сохраняет размер поля при изменении размеров содержащей его панели.</summary>
         protected override void OnResize(EventArgs e)
@@ -83,12 +110,12 @@ namespace time_schedule
         private void UpdateInputBounds()
         {
             if (input == null || input.IsDisposed || input.Parent != this) return;
-            int width = Math.Max(1, ClientSize.Width - 4);
-            input.Width = width;
+            Padding insets = InputInsets;
+            input.Width = Math.Max(1, ClientSize.Width - insets.Left - insets.Right);
             if (input is TextBox text && text.Multiline)
-                input.Height = Math.Max(1, ClientSize.Height - 4);
-            input.Top = Math.Max(2, (ClientSize.Height - input.Height) / 2);
-            input.Left = 2;
+                input.Height = Math.Max(1, ClientSize.Height - insets.Top - insets.Bottom);
+            input.Top = Math.Max(insets.Top, (ClientSize.Height - input.Height) / 2);
+            input.Left = insets.Left;
         }
 
         /// <summary>Рисует матовую рамку с радиусом четыре пикселя из общей палитры.</summary>
@@ -116,7 +143,20 @@ namespace time_schedule
         private void InputDisposed(object sender, EventArgs e) { if (!IsDisposed) Dispose(); }
 
         /// <summary>Обновляет рамку без изменения значения или режима ввода.</summary>
-        private void ThemeChanged(object sender, EventArgs e) { Invalidate(); }
+        private void ThemeChanged(object sender, EventArgs e)
+        {
+            Invalidate();
+#if DEBUG
+            if (this is StyledNumericInputFrame numericFrame &&
+                input is NumericUpDown number && IsHandleCreated && !IsDisposed)
+                BeginInvoke(new MethodInvoker(() =>
+                {
+                    if (!IsDisposed && !number.IsDisposed)
+                        NumericFrameDiagnostics.Capture(number, this,
+                            numericFrame.DiagnosticSpinner, NumericDiagnosticPhase.ThemeChanged);
+                }));
+#endif
+        }
 
         /// <summary>Освобождает подписки и графические ресурсы оболочки.</summary>
         protected override void Dispose(bool disposing)
@@ -133,25 +173,60 @@ namespace time_schedule
         }
     }
 
-    /// <summary>Общая рамка обычного TextBox и NumericUpDown без замены их экземпляров.</summary>
+    /// <summary>Общая рамка обычного TextBox без замены его экземпляра.</summary>
     internal sealed class StyledPlainInputFrame : StyledInputFrame
     {
         /// <summary>Сохраняемая строка ввода.</summary>
         private readonly TextBox text;
-        /// <summary>Сохраняемое числовое поле.</summary>
-        private readonly NumericUpDown number;
 
         /// <summary>Оформляет существующее текстовое поле.</summary>
         internal StyledPlainInputFrame(TextBox control) : base(control) { text = control; }
 
-        /// <summary>Оформляет существующее числовое поле.</summary>
-        internal StyledPlainInputFrame(NumericUpDown control) : base(control) { number = control; }
+        /// <summary>Убирает двойную системную рамку, сохраняя режим ввода и значение.</summary>
+        protected override void OnAttached() { text.BorderStyle = BorderStyle.None; }
+    }
 
-        /// <summary>Убирает двойную системную рамку, сохраняя режим ввода и значения.</summary>
+    /// <summary>
+    /// Единая визуальная оболочка штатного NumericUpDown. Сохраняет исходный контрол
+    /// владельцем значения и событий, а рамку, внутренний отступ и стрелки держит вместе.
+    /// </summary>
+    internal sealed class StyledNumericInputFrame : StyledInputFrame
+    {
+        /// <summary>Исходное числовое поле со штатной логикой WinForms.</summary>
+        private readonly NumericUpDown number;
+        /// <summary>Декоративные стрелки, принадлежащие той же визуальной оболочке.</summary>
+        private StyledNumericSpinner spinner;
+
+        /// <summary>Оформляет существующее числовое поле без изменения его типа и событий.</summary>
+        internal StyledNumericInputFrame(NumericUpDown control) : base(control) { number = control; }
+
+        /// <summary>Оставляет небольшой отступ текста от скруглённой левой границы.</summary>
+        protected override Padding InputInsets { get { return new Padding(6, 2, 2, 2); } }
+
+        /// <summary>Подключает рамку и стрелки как единый визуальный компонент.</summary>
         protected override void OnAttached()
         {
-            if (text != null) text.BorderStyle = BorderStyle.None;
-            if (number != null) number.BorderStyle = BorderStyle.None;
+            number.BorderStyle = BorderStyle.None;
+            spinner = new StyledNumericSpinner(number);
+#if DEBUG
+            NumericFrameDiagnostics.Capture(number, this, spinner, NumericDiagnosticPhase.OnAttached);
+#endif
+        }
+
+#if DEBUG
+        /// <summary>Доступ к декоративным стрелкам только для Debug-диагностики геометрии.</summary>
+        internal Control DiagnosticSpinner { get { return spinner; } }
+#endif
+
+        /// <summary>Освобождает декоративные стрелки вместе с визуальной оболочкой.</summary>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing && spinner != null)
+            {
+                spinner.Dispose();
+                spinner = null;
+            }
+            base.Dispose(disposing);
         }
     }
 
@@ -260,4 +335,213 @@ namespace time_schedule
             }
         }
     }
+
+#if DEBUG
+    /// <summary>Этапы наблюдения за геометрией числового поля без изменения его поведения.</summary>
+    internal enum NumericDiagnosticPhase
+    {
+        BeforeAttach,
+        OnAttached,
+        AfterLayout,
+        AfterShown,
+        ThemeChanged
+    }
+
+    /// <summary>
+    /// Диагностика NumericUpDown в Debug: WinForms-контролы, HWND, порядок наложения,
+    /// границы нативного редактора и его текстовые отступы. В Release не компилируется.
+    /// </summary>
+    internal static class NumericFrameDiagnostics
+    {
+        /// <summary>Идентификатор запроса отступов стандартного поля Edit.</summary>
+        private const int EmGetMargins = 0x00D4;
+        /// <summary>Команда получения предыдущего окна в порядке наложения.</summary>
+        private const uint GwHwndPrev = 3;
+        /// <summary>Файл отдельного процесса в пользовательском каталоге Temp.</summary>
+        private static readonly string LogPath = Path.Combine(Path.GetTempPath(),
+            "TimeSchedule_TS04_Numeric_" + DateTime.Now.ToString("yyyyMMdd-HHmmss") +
+            "_" + Process.GetCurrentProcess().Id + ".log");
+
+        /// <summary>Описывает координаты Win32-окна на экране.</summary>
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            /// <summary>Левая граница.</summary>
+            internal int Left;
+            /// <summary>Верхняя граница.</summary>
+            internal int Top;
+            /// <summary>Правая граница.</summary>
+            internal int Right;
+            /// <summary>Нижняя граница.</summary>
+            internal int Bottom;
+        }
+
+        /// <summary>Обходит дочерние Win32-окна.</summary>
+        private delegate bool EnumWindowsProc(IntPtr handle, IntPtr data);
+
+        /// <summary>Получает Win32-класс окна.</summary>
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr handle, StringBuilder name, int count);
+        /// <summary>Получает экранные координаты Win32-окна.</summary>
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool GetWindowRect(IntPtr handle, out NativeRect bounds);
+        /// <summary>Получает непосредственного родителя Win32-окна.</summary>
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetParent(IntPtr handle);
+        /// <summary>Получает соседа Win32-окна в порядке наложения.</summary>
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr handle, uint command);
+        /// <summary>Обходит все вложенные Win32-окна оболочки.</summary>
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc callback, IntPtr data);
+        /// <summary>Читает внутренние отступы нативного Edit без их изменения.</summary>
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessage(IntPtr handle, int message, IntPtr wParam, IntPtr lParam);
+
+        /// <summary>Сохраняет один снимок состояния поля и его декораторов.</summary>
+        /// <param name="number">Штатный NumericUpDown.</param>
+        /// <param name="frame">Создаваемая или уже подключённая оболочка.</param>
+        /// <param name="spinner">Декоративные кнопки, если уже созданы.</param>
+        /// <param name="phase">Момент измерения.</param>
+        internal static void Capture(NumericUpDown number, Control frame, Control spinner, NumericDiagnosticPhase phase)
+        {
+            try { CaptureCore(number, frame, spinner, phase); }
+            catch (Exception exception) when (!(exception is OutOfMemoryException))
+            {
+                Debug.WriteLine("TS-04 Numeric diagnostic failure: " + exception);
+            }
+        }
+
+        /// <summary>Собирает координаты и записывает их в журнал одного процесса.</summary>
+        /// <param name="number">Существующее поле ввода чисел.</param>
+        /// <param name="frame">Его визуальная оболочка.</param>
+        /// <param name="spinner">Декоративный элемент, если доступен.</param>
+        /// <param name="phase">Этап измерения геометрии.</param>
+        private static void CaptureCore(NumericUpDown number, Control frame, Control spinner, NumericDiagnosticPhase phase)
+        {
+            if (number == null || number.IsDisposed || frame == null || frame.IsDisposed) return;
+            var result = new StringBuilder();
+            result.AppendLine("--- " + DateTime.Now.ToString("O") + " " +
+                phase + " " + number.Name + " ---");
+            result.AppendLine("Text=" + number.Text +
+                " Border=" + number.BorderStyle + " Align=" + number.TextAlign +
+                " Font=" + number.Font.Name + "/" + number.Font.SizeInPoints +
+                " RightToLeft=" + number.RightToLeft);
+            if (!number.IsHandleCreated) return;
+            using (Graphics graphics = number.CreateGraphics())
+                result.AppendLine("DPI=" + graphics.DpiX + "x" + graphics.DpiY);
+            Control originReference = frame.Parent == null ? (Control)number : frame;
+            WriteControl(result, number, originReference, "NumericUpDown");
+            if (frame.Parent != null)
+                WriteControl(result, frame, originReference, "VisualFrame");
+            if (spinner != null && !spinner.IsDisposed)
+                WriteControl(result, spinner, originReference, "StyledSpinner");
+            foreach (Control child in number.Controls)
+                WriteControl(result, child, originReference, "NumericChild");
+            WriteOverlaps(result, frame.Parent == null ? (Control)number : frame);
+            if (frame.IsHandleCreated)
+            {
+                result.AppendLine("HWND of visual frame and its descendants:");
+                Point origin = frame.PointToScreen(Point.Empty);
+                WriteNativeWindow(result, frame.Handle, origin);
+                EnumChildWindows(frame.Handle, (handle, unused) =>
+                {
+                    WriteNativeWindow(result, handle, origin);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            else if (number.IsHandleCreated)
+            {
+                result.AppendLine("HWND of NumericUpDown and its descendants before reparenting:");
+                Point origin = number.PointToScreen(Point.Empty);
+                WriteNativeWindow(result, number.Handle, origin);
+                EnumChildWindows(number.Handle, (handle, unused) =>
+                {
+                    WriteNativeWindow(result, handle, origin);
+                    return true;
+                }, IntPtr.Zero);
+            }
+            result.AppendLine();
+            File.AppendAllText(LogPath, result.ToString(), new UTF8Encoding(true));
+            Debug.WriteLine("TS-04 Numeric diagnostic: " + LogPath);
+        }
+
+        /// <summary>Записывает управляемый контрол в координатах визуальной оболочки.</summary>
+        /// <param name="result">Журнал измерения.</param>
+        /// <param name="control">Измеряемый контрол.</param>
+        /// <param name="frame">Начало общей системы координат.</param>
+        /// <param name="role">Роль контрола в числовом поле.</param>
+        private static void WriteControl(StringBuilder result, Control control, Control frame, string role)
+        {
+            Point screen = control.PointToScreen(Point.Empty);
+            Point origin = frame.PointToScreen(Point.Empty);
+            int z = control.Parent == null ? -1 : control.Parent.Controls.GetChildIndex(control);
+            result.Append(role).Append(" type=").Append(control.GetType().FullName)
+                .Append(" name=").Append(control.Name)
+                .Append(" parent=").Append(control.Parent == null ? "(none)" : control.Parent.GetType().Name)
+                .Append(" z=").Append(z)
+                .Append(" frameXY=").Append(screen.X - origin.X).Append(',').Append(screen.Y - origin.Y)
+                .Append(" bounds=").Append(control.Bounds)
+                .Append(" client=").Append(control.ClientRectangle)
+                .Append(" visible=").Append(control.Visible)
+                .Append(" enabled=").Append(control.Enabled)
+                .Append(" region=").Append(control.Region == null ? "default" : "custom")
+                .Append(" hwnd=").Append(control.IsHandleCreated ? control.Handle.ToString() : "none")
+                .AppendLine();
+            if (control is TextBoxBase edit)
+            {
+                result.Append("  Edit border=").Append(edit.BorderStyle)
+                    .Append(" padding=").Append(edit.Padding)
+                    .Append(" clippedClient=").Append(control.RectangleToScreen(control.ClientRectangle));
+                if (edit.IsHandleCreated)
+                {
+                    int margins = unchecked((int)SendMessage(edit.Handle, EmGetMargins,
+                        IntPtr.Zero, IntPtr.Zero).ToInt64());
+                    result.Append(" EM_GETMARGINS(left,right)=")
+                        .Append(margins & 0xFFFF).Append(',').Append((margins >> 16) & 0xFFFF);
+                }
+                result.AppendLine();
+            }
+        }
+
+        /// <summary>Перечисляет соседние контролы, действительно пересекающие область поля.</summary>
+        /// <param name="result">Журнал измерения.</param>
+        /// <param name="visual">Исходное поле или его оболочка.</param>
+        private static void WriteOverlaps(StringBuilder result, Control visual)
+        {
+            if (visual.Parent == null) return;
+            result.AppendLine("Overlapping siblings of " + visual.GetType().Name + ":");
+            foreach (Control sibling in visual.Parent.Controls)
+            {
+                if (ReferenceEquals(sibling, visual) || !sibling.Visible ||
+                    !sibling.Bounds.IntersectsWith(visual.Bounds)) continue;
+                result.Append("  ").Append(sibling.GetType().Name)
+                    .Append(" name=").Append(sibling.Name)
+                    .Append(" bounds=").Append(sibling.Bounds)
+                    .Append(" z=").Append(visual.Parent.Controls.GetChildIndex(sibling))
+                    .AppendLine();
+            }
+        }
+
+        /// <summary>Записывает системный класс, границы и порядок HWND.</summary>
+        /// <param name="result">Журнал измерения.</param>
+        /// <param name="handle">Нативное окно.</param>
+        /// <param name="origin">Начало общей системы координат на экране.</param>
+        private static void WriteNativeWindow(StringBuilder result, IntPtr handle, Point origin)
+        {
+            var name = new StringBuilder(256);
+            GetClassName(handle, name, name.Capacity);
+            if (!GetWindowRect(handle, out NativeRect bounds)) return;
+            result.Append("  hwnd=").Append(handle)
+                .Append(" class=").Append(name)
+                .Append(" parent=").Append(GetParent(handle))
+                .Append(" prevZ=").Append(GetWindow(handle, GwHwndPrev))
+                .Append(" frameRect=").Append(new Rectangle(bounds.Left - origin.X,
+                    bounds.Top - origin.Y, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top))
+                .AppendLine();
+        }
+    }
+#endif
 }

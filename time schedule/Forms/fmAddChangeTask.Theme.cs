@@ -20,11 +20,10 @@ namespace time_schedule
         {
             base.OnShown(e);
             HarmonizeEditorGeometry();
-            AlignProjectField();
-            AlignTaskNameField();
-            PrepareWorkOptionFields();
             ThemeControlStyler.EnsureInputFrames(this);
             ThemeControlStyler.EnsureInputSkins(this);
+            AlignProjectField();
+            AlignTaskNameField();
             HarmonizeWorkOptionFields();
         }
 
@@ -60,53 +59,58 @@ namespace time_schedule
         }
 
         /// <summary>
-        /// Выравнивает внешнюю рамку поля проекта с левым краем групп, сохраняя
+        /// Выравнивает визуальную поверхность поля проекта с левым краем групп, сохраняя
         /// расстояние до кнопки выбора и центрируя подпись над строкой.
         /// </summary>
         private void AlignProjectField()
         {
-            if (tBxProjects.Parent == null || !ReferenceEquals(tBxProjects.Parent, button2.Parent)) return;
-            const int frameInset = 2;
+            Control visual = ThemeControlStyler.GetVisualControl(tBxProjects);
+            if (visual == null || visual.Parent == null || !ReferenceEquals(visual.Parent, button2.Parent)) return;
             const int buttonGap = 6;
             int visualLeft = groupBox1.Left;
             int visualRight = button2.Left - buttonGap;
             int visualWidth = visualRight - visualLeft;
-            if (visualWidth <= frameInset * 2) return;
-            tBxProjects.Left = visualLeft + frameInset;
-            tBxProjects.Width = visualWidth - frameInset * 2;
+            if (visualWidth <= 0) return;
+            ThemeControlStyler.SetVisualBounds(tBxProjects,
+                new Rectangle(visualLeft, visual.Top, visualWidth, visual.Height));
             label9.Left = visualLeft + Math.Max(0, (visualWidth - label9.Width) / 2);
         }
 
         /// <summary>
-        /// Выравнивает внешние границы приоритета со статусом и сохраняет
+        /// Выравнивает визуальные границы приоритета со статусом и сохраняет
         /// одинаковый зазор между рамками названия работы и приоритета.
         /// </summary>
         private void AlignTaskNameField()
         {
-            const int frameInset = 2;
             const int fieldGap = 6;
-            if (tBxTaskName.Parent == null || nUpDnPrioirity.Parent == null || cmBxTaskStatus.Parent == null ||
-                !ReferenceEquals(nUpDnPrioirity.Parent, cmBxTaskStatus.Parent) ||
-                !ReferenceEquals(tBxTaskName.Parent, nUpDnPrioirity.Parent)) return;
+            Control taskName = ThemeControlStyler.GetVisualControl(tBxTaskName);
+            Control priority = ThemeControlStyler.GetVisualControl(nUpDnPrioirity);
+            Control status = ThemeControlStyler.GetVisualControl(cmBxTaskStatus);
+            if (taskName == null || priority == null || status == null ||
+                taskName.Parent == null || !ReferenceEquals(taskName.Parent, priority.Parent) ||
+                !ReferenceEquals(priority.Parent, status.Parent)) return;
 
-            nUpDnPrioirity.Left = cmBxTaskStatus.Left + frameInset;
-            nUpDnPrioirity.Width = Math.Max(1, cmBxTaskStatus.Width - frameInset * 2);
-            int visualNameLeft = tBxTaskName.Left - frameInset;
-            int visualNameWidth = cmBxTaskStatus.Left - fieldGap - visualNameLeft;
-            if (visualNameWidth > 100 + frameInset * 2)
-                tBxTaskName.Width = visualNameWidth - frameInset * 2;
+            ThemeControlStyler.SetVisualBounds(nUpDnPrioirity,
+                new Rectangle(status.Left, priority.Top, status.Width, priority.Height));
+            int visualNameWidth = status.Left - fieldGap - taskName.Left;
+            if (visualNameWidth > 100)
+                ThemeControlStyler.SetVisualBounds(tBxTaskName,
+                    new Rectangle(taskName.Left, taskName.Top, visualNameWidth, taskName.Height));
         }
 
         /// <summary>
-        /// Задаёт размеры полей до подключения декоративных рамок, чтобы NumericUpDown
-        /// не переразмечал внутренний редактор после оформления.
+        /// Выравнивает поля начала и окончания по их визуальным поверхностям, не завися
+        /// от того, когда к исходным WinForms-контролам была подключена тема.
         /// </summary>
-        private void PrepareWorkOptionFields()
+        private void HarmonizeWorkOptionFields()
         {
-            const int frameInset = 2;
             const int fieldInset = 6;
             const int optionGap = 8;
             const int rightInset = 8;
+            Control previousDays = ThemeControlStyler.GetVisualControl(nUpDnPreviousTask);
+            Control workingDays = ThemeControlStyler.GetVisualControl(nUpDnCounWorkDay);
+            if (previousDays == null || workingDays == null) return;
+
             int startOptionWidth = Math.Max(rBnPreviousTask.PreferredSize.Width, rBnDayStart.PreferredSize.Width);
             int finishOptionWidth = Math.Max(rBnWorksDay.PreferredSize.Width, rBnDayFinish.PreferredSize.Width);
             int availableStart = groupBox1.ClientSize.Width - fieldInset - optionGap - rightInset - startOptionWidth;
@@ -114,31 +118,21 @@ namespace time_schedule
             int fieldWidth = Math.Min(availableStart, availableFinish);
             if (fieldWidth < 90) return;
 
-            nUpDnPreviousTask.Left = fieldInset + frameInset;
-            nUpDnPreviousTask.Width = Math.Max(1, fieldWidth - frameInset * 2);
-            nUpDnCounWorkDay.Left = fieldInset + frameInset;
-            nUpDnCounWorkDay.Width = Math.Max(1, fieldWidth - frameInset * 2);
+            ThemeControlStyler.SetVisualBounds(nUpDnPreviousTask,
+                new Rectangle(fieldInset, previousDays.Top, fieldWidth, previousDays.Height));
+            ThemeControlStyler.SetVisualBounds(nUpDnCounWorkDay,
+                new Rectangle(fieldInset, workingDays.Top, fieldWidth, workingDays.Height));
             dTmTaskDateStart.Left = fieldInset;
             dTmTaskDateStart.Width = fieldWidth;
             dTmTaskDateFinish.Left = fieldInset;
             dTmTaskDateFinish.Width = fieldWidth;
-        }
 
-        /// <summary>
-        /// Завершает выравнивание после подключения рамок, не изменяя размеры
-        /// уже оформленных NumericUpDown.
-        /// </summary>
-        private void HarmonizeWorkOptionFields()
-        {
-            const int optionGap = 8;
-            Control previousDays = ThemeControlStyler.GetVisualControl(nUpDnPreviousTask);
-            Control workingDays = ThemeControlStyler.GetVisualControl(nUpDnCounWorkDay);
-            if (previousDays == null || workingDays == null) return;
-
+            previousDays = ThemeControlStyler.GetVisualControl(nUpDnPreviousTask);
+            workingDays = ThemeControlStyler.GetVisualControl(nUpDnCounWorkDay);
             int visualHeight = Math.Max(previousDays.Height, workingDays.Height);
             ThemeControlStyler.SetDatePickerVisualHeight(dTmTaskDateStart, visualHeight);
             ThemeControlStyler.SetDatePickerVisualHeight(dTmTaskDateFinish, visualHeight);
-            int optionLeft = previousDays.Right + optionGap;
+            int optionLeft = fieldInset + fieldWidth + optionGap;
             AlignWorkOption(rBnPreviousTask, previousDays, optionLeft);
             AlignWorkOption(rBnDayStart, dTmTaskDateStart, optionLeft);
             AlignWorkOption(rBnWorksDay, workingDays, optionLeft);

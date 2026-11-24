@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -1121,27 +1120,12 @@ namespace time_schedule
             {
                 button.Font = new Font(button.Font.FontFamily, button.Font.Size, FontStyle.Italic | FontStyle.Underline);
             }
-            if (ThemeVisuals.IsTaskOverdue(Task))
+            if (
+                ((Task.Status == TaskStatus.New) && Task.DateStart.Date < DateTime.Now.Date) ||
+                (Task.DateFinish.Date < DateTime.Now.Date) && (Task.Status != TaskStatus.Closed)
+                )
             {
-                bool markStart = segmentIndex == 0 || IsWeekSplit(segmentIndex - 1);
-                bool markEnd = segmentIndex == plannedButtonCount - 1;
-                void UpdateMarkerLayout(object sender, EventArgs e)
-                {
-                    Button taskSegment = (Button)sender;
-                    Rectangle content = ThemeVisuals.TaskOverdueTextBounds(taskSegment.ClientRectangle,
-                        taskSegment.Font, markStart, markEnd);
-                    taskSegment.Padding = new Padding(content.Left, 0,
-                        taskSegment.ClientSize.Width - content.Right, 0);
-                }
-                button.SizeChanged += UpdateMarkerLayout;
-                button.FontChanged += UpdateMarkerLayout;
-                UpdateMarkerLayout(button, EventArgs.Empty);
-                button.Paint += (sender, e) =>
-                {
-                    Button taskSegment = (Button)sender;
-                    ThemeVisuals.DrawTaskOverdueMarkers(e.Graphics, taskSegment.ClientRectangle,
-                        taskSegment.Font, markStart, markEnd);
-                };
+                button.Font = new Font(button.Font.FontFamily, button.Font.Size, button.Font.Style);
             }
             void Button_MouseDown(object sender, MouseEventArgs e)
             {
@@ -1199,7 +1183,7 @@ namespace time_schedule
                     }
                     catch (TaskConflictException ex)
                     {
-                        ThemedMessageBox.Show(ex.Message);
+                        MessageBox.Show(ex.Message);
                         isDown = false;
                         return;
                     }
@@ -1228,7 +1212,7 @@ namespace time_schedule
                         Program.fmMain.ShowProgressbarAndMakeRefresh();
                         return;
                     }
-                    ThemedMessageBox.Show(Program.SaveFailureMessage);
+                    MessageBox.Show(Program.SaveFailureMessage);
                     Program.fmMain.SetPlMain().Focus();
                     isDown = false;
 
@@ -1721,14 +1705,16 @@ namespace time_schedule
             return resultTree;
         }
 
-        /// <summary>Читает настройки отбора; при первом запуске создаёт выбор «Все» без предупреждения об отсутствии файла.</summary>
+        /// <summary>
+        /// Загружает сохранённый отбор проектов и восстанавливает безопасный выбор «Все»,
+        /// если файл настроек пуст либо содержит дерево без единого отмеченного узла.
+        /// </summary>
         private static TreeProjects GetSettingsTreeFromFile()
         {
             TreeProjects settingsTree = new TreeProjects();
-            string settingsFile = Dals.TakeUserPath(Constants.PROJECTS_LIST);
-            if (File.Exists(settingsFile))
-                settingsTree.SetTreeViewProjects(Dals.binReadUserPathFileToObject(settingsTree, Constants.PROJECTS_LIST).ListTreeNode);
-            if (settingsTree.ListTreeNode == null || settingsTree.ListTreeNode.Count == 0)
+            settingsTree.SetTreeViewProjects(Dals.binReadUserPathFileToObject(settingsTree, Constants.PROJECTS_LIST).ListTreeNode);
+            if (settingsTree.ListTreeNode == null || settingsTree.ListTreeNode.Count == 0 ||
+                !HasCheckedProject(settingsTree.ListTreeNode))
             {
                 settingsTree.ListTreeNode = new List<TreeNode>();
                 TreeNode treeNode = new TreeNode("Все");
@@ -1739,13 +1725,23 @@ namespace time_schedule
             return settingsTree;
         }
 
-        /// <summary>Загружает дерево проектов, если оно создано; в новом проекте возвращает пустое дерево.</summary>
+        /// <summary>Возвращает true, если в сохранённом дереве отмечен хотя бы один проект.</summary>
+        /// <param name="nodes">Корневые узлы сохранённого дерева.</param>
+        private static bool HasCheckedProject(IEnumerable<TreeNode> nodes)
+        {
+            if (nodes == null) return false;
+            foreach (TreeNode node in nodes)
+            {
+                if (node.Checked || HasCheckedProject(node.Nodes.Cast<TreeNode>()))
+                    return true;
+            }
+            return false;
+        }
+
         public static TreeProjects GetMainTree()
         {
             TreeProjects mainTree = new TreeProjects();
-            string projectTreeFile = Dals.TakeMainPathFile(Constants.PROJECTS_LIST);
-            if (File.Exists(projectTreeFile))
-                mainTree.SetTreeViewProjects(Dals.binReadMainPathFileToObject(mainTree, Constants.PROJECTS_LIST).ListTreeNode);
+            mainTree.SetTreeViewProjects(Dals.binReadMainPathFileToObject(mainTree, Constants.PROJECTS_LIST).ListTreeNode);
             if (mainTree.ListTreeNode != null)
             {
                 foreach (TreeNode treeNode in mainTree.ListTreeNode)
