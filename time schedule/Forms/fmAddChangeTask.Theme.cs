@@ -59,15 +59,19 @@ namespace time_schedule
         }
 
         /// <summary>
-        /// Выравнивает визуальную поверхность поля проекта с левым краем групп, сохраняя
-        /// расстояние до кнопки выбора и центрируя подпись над строкой.
+        /// Выравнивает строку проектов, оставляя место для номера при редактировании задачи
+        /// и используя всю ширину строки при создании задачи.
         /// </summary>
         private void AlignProjectField()
         {
             Control visual = ThemeControlStyler.GetVisualControl(tBxProjects);
             if (visual == null || visual.Parent == null || !ReferenceEquals(visual.Parent, button2.Parent)) return;
             const int buttonGap = 6;
-            int visualLeft = groupBox1.Left;
+            const int taskNumberGap = 12;
+            Control taskNumber = ThemeControlStyler.GetVisualControl(nUpDnTaskNumber);
+            int visualLeft = nUpDnTaskNumber.Visible && taskNumber != null &&
+                ReferenceEquals(taskNumber.Parent, visual.Parent)
+                ? taskNumber.Right + taskNumberGap : groupBox1.Left;
             int visualRight = button2.Left - buttonGap;
             int visualWidth = visualRight - visualLeft;
             if (visualWidth <= 0) return;
@@ -99,8 +103,8 @@ namespace time_schedule
         }
 
         /// <summary>
-        /// Выравнивает поля начала и окончания по их визуальным поверхностям, не завися
-        /// от того, когда к исходным WinForms-контролам была подключена тема.
+        /// Выравнивает числовые поля и даты: режимы числового ввода стоят рядом с полями,
+        /// а режимы выбора даты — в строке подписей над полноширинными полями дат.
         /// </summary>
         private void HarmonizeWorkOptionFields()
         {
@@ -111,32 +115,36 @@ namespace time_schedule
             Control workingDays = ThemeControlStyler.GetVisualControl(nUpDnCounWorkDay);
             if (previousDays == null || workingDays == null) return;
 
-            int startOptionWidth = Math.Max(rBnPreviousTask.PreferredSize.Width, rBnDayStart.PreferredSize.Width);
-            int finishOptionWidth = Math.Max(rBnWorksDay.PreferredSize.Width, rBnDayFinish.PreferredSize.Width);
-            int availableStart = groupBox1.ClientSize.Width - fieldInset - optionGap - rightInset - startOptionWidth;
-            int availableFinish = groupBox2.ClientSize.Width - fieldInset - optionGap - rightInset - finishOptionWidth;
-            int fieldWidth = Math.Min(availableStart, availableFinish);
-            if (fieldWidth < 90) return;
+            int availableStart = groupBox1.ClientSize.Width - fieldInset - optionGap - rightInset -
+                rBnPreviousTask.PreferredSize.Width;
+            int availableFinish = groupBox2.ClientSize.Width - fieldInset - optionGap - rightInset -
+                rBnWorksDay.PreferredSize.Width;
+            int numericWidth = Math.Min(availableStart, availableFinish);
+            int dateWidth = Math.Min(groupBox1.ClientSize.Width, groupBox2.ClientSize.Width) -
+                fieldInset - rightInset;
+            if (numericWidth < 90 || dateWidth < 90) return;
 
             ThemeControlStyler.SetVisualBounds(nUpDnPreviousTask,
-                new Rectangle(fieldInset, previousDays.Top, fieldWidth, previousDays.Height));
+                new Rectangle(fieldInset, previousDays.Top, numericWidth, previousDays.Height));
             ThemeControlStyler.SetVisualBounds(nUpDnCounWorkDay,
-                new Rectangle(fieldInset, workingDays.Top, fieldWidth, workingDays.Height));
+                new Rectangle(fieldInset, workingDays.Top, numericWidth, workingDays.Height));
             dTmTaskDateStart.Left = fieldInset;
-            dTmTaskDateStart.Width = fieldWidth;
+            dTmTaskDateStart.Width = dateWidth;
             dTmTaskDateFinish.Left = fieldInset;
-            dTmTaskDateFinish.Width = fieldWidth;
+            dTmTaskDateFinish.Width = dateWidth;
 
             previousDays = ThemeControlStyler.GetVisualControl(nUpDnPreviousTask);
             workingDays = ThemeControlStyler.GetVisualControl(nUpDnCounWorkDay);
             int visualHeight = Math.Max(previousDays.Height, workingDays.Height);
             ThemeControlStyler.SetDatePickerVisualHeight(dTmTaskDateStart, visualHeight);
             ThemeControlStyler.SetDatePickerVisualHeight(dTmTaskDateFinish, visualHeight);
-            int optionLeft = fieldInset + fieldWidth + optionGap;
+            int optionLeft = fieldInset + numericWidth + optionGap;
             AlignWorkOption(rBnPreviousTask, previousDays, optionLeft);
-            AlignWorkOption(rBnDayStart, dTmTaskDateStart, optionLeft);
             AlignWorkOption(rBnWorksDay, workingDays, optionLeft);
-            AlignWorkOption(rBnDayFinish, dTmTaskDateFinish, optionLeft);
+            rBnDayStart.Left = groupBox1.ClientSize.Width - rightInset - rBnDayStart.PreferredSize.Width;
+            rBnDayFinish.Left = groupBox2.ClientSize.Width - rightInset - rBnDayFinish.PreferredSize.Width;
+            rBnDayStart.Top = label3.Top + (label3.Height - rBnDayStart.Height) / 2;
+            rBnDayFinish.Top = label4.Top + (label4.Height - rBnDayFinish.Height) / 2;
         }
 
         /// <summary>Выравнивает переключатель по вертикальному центру своего поля.</summary>

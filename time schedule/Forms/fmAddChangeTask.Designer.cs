@@ -84,7 +84,7 @@
             this.cmBxPerson.FormattingEnabled = true;
             this.cmBxPerson.Location = new System.Drawing.Point(12, 108);
             this.cmBxPerson.Name = "cmBxPerson";
-            this.cmBxPerson.Size = new System.Drawing.Size(239, 21);
+            this.cmBxPerson.Size = new System.Drawing.Size(258, 21);
             this.cmBxPerson.TabIndex = 1;
             this.cmBxPerson.SelectedIndexChanged += new System.EventHandler(this.cmBxPerson_SelectedIndexChanged);
             this.cmBxPerson.Click += new System.EventHandler(this.cmBxPerson_Click);
@@ -103,14 +103,14 @@
             // 
             this.tBxTaskName.Location = new System.Drawing.Point(12, 67);
             this.tBxTaskName.Name = "tBxTaskName";
-            this.tBxTaskName.Size = new System.Drawing.Size(269, 20);
+            this.tBxTaskName.Size = new System.Drawing.Size(288, 20);
             this.tBxTaskName.TabIndex = 3;
             // 
             // dTmTaskDateStart
             // 
             this.dTmTaskDateStart.Location = new System.Drawing.Point(6, 123);
             this.dTmTaskDateStart.Name = "dTmTaskDateStart";
-            this.dTmTaskDateStart.Size = new System.Drawing.Size(143, 20);
+            this.dTmTaskDateStart.Size = new System.Drawing.Size(274, 20);
             this.dTmTaskDateStart.TabIndex = 4;
             this.dTmTaskDateStart.ValueChanged += new System.EventHandler(this.dTTaskDateStart_ValueChanged);
             // 
@@ -136,7 +136,7 @@
             // 
             this.dTmTaskDateFinish.Location = new System.Drawing.Point(6, 123);
             this.dTmTaskDateFinish.Name = "dTmTaskDateFinish";
-            this.dTmTaskDateFinish.Size = new System.Drawing.Size(140, 20);
+            this.dTmTaskDateFinish.Size = new System.Drawing.Size(274, 20);
             this.dTmTaskDateFinish.TabIndex = 6;
             this.dTmTaskDateFinish.ValueChanged += new System.EventHandler(this.dTmTaskDateFinish_ValueChanged);
             // 
@@ -154,7 +154,7 @@
             0,
             -2147483648});
             this.nUpDnCounWorkDay.Name = "nUpDnCounWorkDay";
-            this.nUpDnCounWorkDay.Size = new System.Drawing.Size(140, 20);
+            this.nUpDnCounWorkDay.Size = new System.Drawing.Size(152, 20);
             this.nUpDnCounWorkDay.TabIndex = 9;
             this.nUpDnCounWorkDay.Value = new decimal(new int[] {
             5,
@@ -167,7 +167,7 @@
             // rBnWorksDay
             // 
             this.rBnWorksDay.AutoSize = true;
-            this.rBnWorksDay.Location = new System.Drawing.Point(152, 64);
+            this.rBnWorksDay.Location = new System.Drawing.Point(166, 64);
             this.rBnWorksDay.Name = "rBnWorksDay";
             this.rBnWorksDay.Size = new System.Drawing.Size(114, 17);
             this.rBnWorksDay.TabIndex = 10;
@@ -179,7 +179,7 @@
             // rBnDayFinish
             // 
             this.rBnDayFinish.AutoSize = true;
-            this.rBnDayFinish.Location = new System.Drawing.Point(152, 123);
+            this.rBnDayFinish.Location = new System.Drawing.Point(144, 105);
             this.rBnDayFinish.Name = "rBnDayFinish";
             this.rBnDayFinish.Size = new System.Drawing.Size(136, 17);
             this.rBnDayFinish.TabIndex = 11;
@@ -209,7 +209,7 @@
             this.groupBox1.Controls.Add(this.nUpDnPreviousTask);
             this.groupBox1.Location = new System.Drawing.Point(12, 143);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(269, 148);
+            this.groupBox1.Size = new System.Drawing.Size(288, 160);
             this.groupBox1.TabIndex = 13;
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "Начало работы";
@@ -217,7 +217,7 @@
             // rBnDayStart
             // 
             this.rBnDayStart.AutoSize = true;
-            this.rBnDayStart.Location = new System.Drawing.Point(155, 123);
+            this.rBnDayStart.Location = new System.Drawing.Point(177, 105);
             this.rBnDayStart.Name = "rBnDayStart";
             this.rBnDayStart.Size = new System.Drawing.Size(103, 17);
             this.rBnDayStart.TabIndex = 17;
@@ -229,7 +229,7 @@
             // rBnPreviousTask
             // 
             this.rBnPreviousTask.AutoSize = true;
-            this.rBnPreviousTask.Location = new System.Drawing.Point(155, 46);
+            this.rBnPreviousTask.Location = new System.Drawing.Point(166, 46);
             this.rBnPreviousTask.Name = "rBnPreviousTask";
             this.rBnPreviousTask.Size = new System.Drawing.Size(77, 17);
             this.rBnPreviousTask.TabIndex = 16;
@@ -245,7 +245,7 @@
             this.btnPreviousTask.FlatAppearance.BorderSize = 0;
             this.btnPreviousTask.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnPreviousTask.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.btnPreviousTask.Location = new System.Drawing.Point(235, 74);
+            this.btnPreviousTask.Location = new System.Drawing.Point(254, 74);
             this.btnPreviousTask.Name = "btnPreviousTask";
             this.btnPreviousTask.Size = new System.Drawing.Size(28, 20);
             this.btnPreviousTask.TabIndex = 15;
@@ -259,7 +259,7 @@
             this.tBxPreviousTask.Location = new System.Drawing.Point(6, 74);
             this.tBxPreviousTask.Name = "tBxPreviousTask";
             this.tBxPreviousTask.ReadOnly = true;
-            this.tBxPreviousTask.Size = new System.Drawing.Size(217, 20);
+            this.tBxPreviousTask.Size = new System.Drawing.Size(236, 20);
             this.tBxPreviousTask.TabIndex = 14;
             // 
             // label6
@@ -282,7 +282,7 @@
             0});
             this.nUpDnPreviousTask.Name = "nUpDnPreviousTask";
             this.nUpDnPreviousTask.ReadOnly = true;
-            this.nUpDnPreviousTask.Size = new System.Drawing.Size(143, 20);
+            this.nUpDnPreviousTask.Size = new System.Drawing.Size(152, 20);
             this.nUpDnPreviousTask.TabIndex = 9;
             this.nUpDnPreviousTask.ValueChanged += new System.EventHandler(this.nUpDnCounWorkDay_ValueChanged);
             // 
@@ -292,7 +292,7 @@
             this.btnCreateTask.FlatAppearance.BorderSize = 0;
             this.btnCreateTask.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnCreateTask.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.btnCreateTask.Location = new System.Drawing.Point(478, 60);
+            this.btnCreateTask.Location = new System.Drawing.Point(499, 60);
             this.btnCreateTask.Name = "btnCreateTask";
             this.btnCreateTask.Size = new System.Drawing.Size(95, 35);
             this.btnCreateTask.TabIndex = 14;
@@ -308,9 +308,9 @@
             this.groupBox2.Controls.Add(this.label5);
             this.groupBox2.Controls.Add(this.rBnWorksDay);
             this.groupBox2.Controls.Add(this.rBnDayFinish);
-            this.groupBox2.Location = new System.Drawing.Point(287, 143);
+            this.groupBox2.Location = new System.Drawing.Point(306, 143);
             this.groupBox2.Name = "groupBox2";
-            this.groupBox2.Size = new System.Drawing.Size(286, 148);
+            this.groupBox2.Size = new System.Drawing.Size(288, 160);
             this.groupBox2.TabIndex = 15;
             this.groupBox2.TabStop = false;
             this.groupBox2.Text = "Окончание работы";
@@ -321,7 +321,7 @@
             this.btnCancel.FlatAppearance.BorderSize = 0;
             this.btnCancel.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnCancel.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.btnCancel.Location = new System.Drawing.Point(478, 101);
+            this.btnCancel.Location = new System.Drawing.Point(499, 101);
             this.btnCancel.Name = "btnCancel";
             this.btnCancel.Size = new System.Drawing.Size(95, 36);
             this.btnCancel.TabIndex = 14;
@@ -335,7 +335,7 @@
             this.bTnColor.FlatAppearance.BorderSize = 0;
             this.bTnColor.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.bTnColor.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.bTnColor.Location = new System.Drawing.Point(418, 60);
+            this.bTnColor.Location = new System.Drawing.Point(439, 60);
             this.bTnColor.Name = "bTnColor";
             this.bTnColor.Size = new System.Drawing.Size(54, 77);
             this.bTnColor.TabIndex = 16;
@@ -346,15 +346,15 @@
             // cmBxTaskStatus
             // 
             this.cmBxTaskStatus.FormattingEnabled = true;
-            this.cmBxTaskStatus.Location = new System.Drawing.Point(287, 108);
+            this.cmBxTaskStatus.Location = new System.Drawing.Point(306, 108);
             this.cmBxTaskStatus.Name = "cmBxTaskStatus";
-            this.cmBxTaskStatus.Size = new System.Drawing.Size(125, 21);
+            this.cmBxTaskStatus.Size = new System.Drawing.Size(127, 21);
             this.cmBxTaskStatus.TabIndex = 17;
             // 
             // label7
             // 
             this.label7.AutoSize = true;
-            this.label7.Location = new System.Drawing.Point(284, 92);
+            this.label7.Location = new System.Drawing.Point(303, 92);
             this.label7.Name = "label7";
             this.label7.Size = new System.Drawing.Size(41, 13);
             this.label7.TabIndex = 18;
@@ -388,7 +388,7 @@
             // label8
             // 
             this.label8.AutoSize = true;
-            this.label8.Location = new System.Drawing.Point(284, 52);
+            this.label8.Location = new System.Drawing.Point(303, 52);
             this.label8.Name = "label8";
             this.label8.Size = new System.Drawing.Size(61, 13);
             this.label8.TabIndex = 22;
@@ -397,14 +397,14 @@
             // 
             // nUpDnPrioirity
             // 
-            this.nUpDnPrioirity.Location = new System.Drawing.Point(287, 68);
+            this.nUpDnPrioirity.Location = new System.Drawing.Point(306, 68);
             this.nUpDnPrioirity.Maximum = new decimal(new int[] {
             10000000,
             0,
             0,
             0});
             this.nUpDnPrioirity.Name = "nUpDnPrioirity";
-            this.nUpDnPrioirity.Size = new System.Drawing.Size(125, 20);
+            this.nUpDnPrioirity.Size = new System.Drawing.Size(127, 20);
             this.nUpDnPrioirity.TabIndex = 23;
             this.nUpDnPrioirity.Value = new decimal(new int[] {
             1,
@@ -418,7 +418,7 @@
             this.addPerson.FlatAppearance.BorderSize = 0;
             this.addPerson.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.addPerson.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.addPerson.Location = new System.Drawing.Point(257, 106);
+            this.addPerson.Location = new System.Drawing.Point(276, 106);
             this.addPerson.Name = "addPerson";
             this.addPerson.Size = new System.Drawing.Size(21, 23);
             this.addPerson.TabIndex = 24;
@@ -432,7 +432,7 @@
             this.btnCopyAnotherProject.FlatAppearance.BorderSize = 0;
             this.btnCopyAnotherProject.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnCopyAnotherProject.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.btnCopyAnotherProject.Location = new System.Drawing.Point(203, 297);
+            this.btnCopyAnotherProject.Location = new System.Drawing.Point(217, 312);
             this.btnCopyAnotherProject.Name = "btnCopyAnotherProject";
             this.btnCopyAnotherProject.Size = new System.Drawing.Size(171, 23);
             this.btnCopyAnotherProject.TabIndex = 25;
@@ -455,7 +455,7 @@
             this.button2.FlatAppearance.BorderSize = 0;
             this.button2.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.button2.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.button2.Location = new System.Drawing.Point(543, 27);
+            this.button2.Location = new System.Drawing.Point(566, 27);
             this.button2.Name = "button2";
             this.button2.Size = new System.Drawing.Size(28, 20);
             this.button2.TabIndex = 19;
@@ -468,14 +468,14 @@
             this.tBxProjects.Location = new System.Drawing.Point(129, 27);
             this.tBxProjects.Name = "tBxProjects";
             this.tBxProjects.ReadOnly = true;
-            this.tBxProjects.Size = new System.Drawing.Size(408, 20);
+            this.tBxProjects.Size = new System.Drawing.Size(431, 20);
             this.tBxProjects.TabIndex = 18;
             // 
             // fmAddChangeTask
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(585, 331);
+            this.ClientSize = new System.Drawing.Size(606, 346);
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.Controls.Add(this.button2);
