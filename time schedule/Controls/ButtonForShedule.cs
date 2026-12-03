@@ -8,7 +8,8 @@ using System.Windows.Forms;
 
 namespace time_schedule
 {
-    internal class ButtonForShedule : Button
+    /// <summary>Кнопка календаря с рабочим оформлением, доступная в Designer.</summary>
+    public class ButtonForShedule : Button
     {
         /// <summary>Использовать общий матовый стиль вместо штатной отрисовки существующей кнопки.</summary>
         internal bool UseTheme { get; set; }
@@ -57,7 +58,7 @@ namespace time_schedule
         /// <summary>Отрисовывает утверждённую кнопку только для явно подключённых форм.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            if (!UseTheme) { base.OnPaint(e); return; }
+            if (!UseTheme || ThemeBasicControls.IsPilot(this)) { base.OnPaint(e); return; }
             ThemePalette palette = ThemeManager.Palette;
             Color fill = !Enabled ? palette.ButtonDisabled : themePressed ? palette.ButtonPressed :
                 themeHover ? palette.ButtonHover : ThemeAccent ? palette.Accent : palette.Button;
@@ -68,13 +69,13 @@ namespace time_schedule
                 ThemeSquareCorners ? 0 : 4, Focused && ShowFocusCues, palette.Focus);
         }
         
+        /// <summary>Подключает прежние цвета кнопки только при исполнении приложения.</summary>
         protected override void OnCreateControl()
         {
             base.OnCreateControl();
+            if (!ThemeApplication.IsStarted || ThemeBasicControls.IsPilot(this)) return;
             this.FlatStyle = FlatStyle.Flat;
             this.FlatAppearance.BorderSize = 0;
-            //this.BackColor = Color.FromArgb(90, 90, 90);
-            //this.ForeColor = Color.FromArgb(240, 240, 240);
             if (IsParentsEnabled(this))
             {
                 this.BackColor = Color.FromArgb(80, 80, 85);
@@ -98,8 +99,10 @@ namespace time_schedule
             }
             return false;
         }
+        /// <summary>Обновляет рабочие цвета при изменении доступности родителя.</summary>
         protected override void OnParentEnabledChanged(EventArgs e)
         {
+            if (!ThemeApplication.IsStarted || ThemeBasicControls.IsPilot(this) || Parent == null) { base.OnParentEnabledChanged(e); return; }
             if (this.Parent.Enabled)
             {
                 this.BackColor = Color.FromArgb(90, 90, 90);
@@ -112,8 +115,10 @@ namespace time_schedule
             }
             base.OnParentEnabledChanged(e);
         }
+        /// <summary>Обновляет рабочие цвета при изменении доступности кнопки.</summary>
         protected override void OnEnabledChanged(EventArgs e)
         {
+            if (!ThemeApplication.IsStarted || ThemeBasicControls.IsPilot(this)) { base.OnEnabledChanged(e); return; }
             if (this.Enabled)
             {
                 this.BackColor = Color.FromArgb(90, 90, 90);

@@ -27,13 +27,15 @@ namespace time_schedule
         private readonly Panel separator;
         /// <summary>Правый отступ группы системных кнопок во всех формах.</summary>
         private const int WindowButtonsRightMargin = 14;
+        /// <summary>Исходная высота заголовка для создания и предварительного расчёта размеров окна.</summary>
+        internal const int DefaultHeight = 40;
 
         /// <summary>Создаёт общий заголовок для указанной формы.</summary>
         /// <param name="window">Форма, состоянием которой управляют кнопки.</param>
         internal StyledTitleBar(Form window)
         {
             owner = window ?? throw new ArgumentNullException(nameof(window));
-            Height = 40;
+            Height = DefaultHeight;
             Dock = DockStyle.Top;
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
 

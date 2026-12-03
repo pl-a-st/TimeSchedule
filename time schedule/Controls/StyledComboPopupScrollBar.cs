@@ -82,6 +82,23 @@ namespace time_schedule
                     "(HRESULT=0x" + result.ToString("X8") + ").");
         }
 
+        /// <summary>Согласует отступ редактируемого текста ComboBox с общей рамкой, не меняя выделение.</summary>
+        /// <param name="combo">Список с редактируемой строкой.</param>
+        /// <param name="inset">Отступ текста от внешней границы поля.</param>
+        internal static void ApplyEditInset(ComboBox combo, int inset)
+        {
+            if (combo.IsDisposed || !combo.IsHandleCreated || combo.DropDownStyle != ComboBoxStyle.DropDown) return;
+            var info = new ComboBoxInfo { Size = Marshal.SizeOf(typeof(ComboBoxInfo)) };
+            if (!GetComboBoxInfo(combo.Handle, ref info) || info.Edit == IntPtr.Zero) return;
+            int left = Math.Max(0, inset - info.Item.Left);
+            const int EmSetMargins = 0x00D3, EcLeftMargin = 1;
+            SendMessage(info.Edit, EmSetMargins, new IntPtr(EcLeftMargin), new IntPtr(left));
+        }
+
+        /// <summary>Устанавливает левый отступ штатной строки EDIT сообщением EM_SETMARGINS.</summary>
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
         /// <summary>Возвращает дескриптор стандартного раскрытого списка.</summary>
         [DllImport("user32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]

@@ -83,6 +83,13 @@ namespace time_schedule
             if (root is ComboBox comboBox)
                 EnableComboList(comboBox);
 
+            if ((root is ButtonBase || root is Label) && ThemeBasicControls.IsPilot(root) &&
+                ThemeBasicControls.Apply(root, palette))
+            {
+                root.Invalidate();
+                return;
+            }
+
             if (root is ButtonForShedule button)
             {
                 button.UseTheme = true;
@@ -132,8 +139,19 @@ namespace time_schedule
                 root.BackColor = palette.Window;
                 root.ForeColor = palette.Text;
             }
+            bool pilot = ThemeBasicControls.IsPilot(root);
+            if (pilot)
+            {
+                ThemeDataControls.Apply(root, palette);
+                ThemeIndicatorControls.Apply(root, palette);
+                ThemeToolTips.ApplyControl(root);
+                if (root is Form form) ThemeToolTips.ApplyForm(form);
+                if (root is DateTimePicker datePicker) ThemeCalendarChrome.ApplyPicker(datePicker, palette);
+                ThemeContainerControls.Apply(root, palette);
+            }
             foreach (Control child in root.Controls)
                 Apply(child, font, excluded);
+            if (pilot) ThemeContainerControls.ApplyMenus(root, palette);
             root.Invalidate();
         }
 
@@ -193,7 +211,7 @@ namespace time_schedule
 
         /// <summary>
         /// Подключает общие рамки к штатным полям без изменения их типов, значений и событий.
-        /// Пропускает табличную и потоковую компоновку, чтобы не изменить Designer-разметку.
+        /// Для испытательного режима сохраняет занимаемое полем место в любом контейнере.
         /// </summary>
         internal static void EnsureInputFrames(Control root)
         {
@@ -207,11 +225,22 @@ namespace time_schedule
         internal static void EnsureInputFrame(Control field)
         {
             if (field == null || field.IsDisposed || field.Parent == null ||
-                field.Parent is NumericUpDown || field.FindForm() is Form1 ||
-                !field.Visible || field.Dock != DockStyle.None || field.Parent is FlowLayoutPanel ||
+                field.Parent is StyledInputFrame || field.Parent is NumericUpDown || field.FindForm() is Form1) return;
+            if (ThemeApplication.IsStarted && field.FindForm() is StyledWindowForm trial && trial.UseUnifiedInputLayout &&
+                (field is TextBoxBase || field is NumericUpDown || field is ComboBox))
+            {
+                EnsureUnifiedInputFrame(field);
+                return;
+            }
+            if (!field.Visible || field.Dock != DockStyle.None || field.Parent is FlowLayoutPanel ||
                 field.Parent is TableLayoutPanel ||
                 !(field is DateTimePicker || field is ComboBox || field is TextBox ||
                     field is NumericUpDown)) return;
+            if (field is TextBox && field.FindForm() is StyledWindowForm owner && owner.UseInPlaceTextInputFrames)
+            {
+                EnsureInPlaceFrame(field);
+                return;
+            }
             // У ComboBox должна быть только одна система оформления. Поверхность
             // DropDownList рисует StyledComboBoxSkin; свободный ввод оставляем
             // штатному полю с невмешивающейся в компоновку рамкой.
@@ -236,6 +265,21 @@ namespace time_schedule
             field.Disposed += InputDisposed;
         }
 
+        /// <summary>Подключает рамку с сохранением внешних границ, позиции в потоке или ячейки таблицы.</summary>
+        /// <param name="field">Штатное поле, остающееся владельцем данных и событий.</param>
+        private static void EnsureUnifiedInputFrame(Control field)
+        {
+            if (field.Parent is ToolStrip || field.Parent.Parent is ToolStrip ||
+                inputFrames.TryGetValue(field, out _)) return;
+            StyledInputFrame frame;
+            if (field is TextBoxBase text) frame = new StyledPlainInputFrame(text, true);
+            else if (field is NumericUpDown number) frame = new StyledNumericInputFrame(number, true);
+            else frame = new StyledLayoutComboFrame((ComboBox)field);
+            if (!frame.Attach()) { frame.Dispose(); return; }
+            inputFrames.Add(field, frame);
+            field.Disposed += InputDisposed;
+        }
+
         /// <summary>
         /// Рисует общий контур на месте уже работающего поля, не изменяя его иерархию.
         /// Не подключает декоратор к ToolStrip: его коллекция Controls доступна только для чтения.
@@ -244,7 +288,7 @@ namespace time_schedule
         {
             if (field == null || field.IsDisposed || field.Parent == null ||
                 field.Parent is ToolStrip ||
-                !(field is DateTimePicker || field is ComboBox)) return;
+                !(field is DateTimePicker || field is ComboBox || field is TextBox)) return;
             StyledFieldAdornment existing;
             if (inPlaceFrames.TryGetValue(field, out existing)) return;
             // Flat меняет только нативный контур редактируемого ComboBox,
@@ -368,9 +412,10 @@ namespace time_schedule
         /// <summary>Находит самостоятельные поля, не обходя их служебные дочерние элементы.</summary>
         private static void CollectInputFields(Control root, List<Control> fields)
         {
-            if (root is StyledTitleBar || root is StyledInputFrame) return;
+            if (root is StyledTitleBar || root is StyledInputFrame || root is StyledDatePickerSkin ||
+                root is StyledComboBoxSkin || root is StyledFieldAdornment || root is StyledTextScrollOverlay) return;
             if (root is DateTimePicker || root is ComboBox || root is NumericUpDown ||
-                root is TextBox)
+                root is TextBoxBase)
             {
                 fields.Add(root);
                 return;
@@ -396,6 +441,12 @@ namespace time_schedule
             foreach (ListBox list in lists)
             {
                 if (list.IsDisposed || list.MultiColumn || list.Parent == null) continue;
+                if (ThemeBasicControls.IsPilot(list))
+                {
+                    if (!(list is CheckedListBox)) EnsureListItemTheme(list);
+                    ThemeNativeChrome.Apply(list);
+                    continue;
+                }
                 EnsureListItemTheme(list);
                 StyledListScrollBar existing;
                 if (!listScrollBars.TryGetValue(list, out existing))
@@ -501,6 +552,11 @@ namespace time_schedule
             foreach (TreeView tree in trees)
             {
                 if (tree.IsDisposed || tree.Parent == null || treeOverlays.TryGetValue(tree, out _)) continue;
+                if (ThemeBasicControls.IsPilot(tree))
+                {
+                    ThemeNativeChrome.Apply(tree);
+                    continue;
+                }
                 treeOverlays.Add(tree, new StyledTreeViewOverlay(tree));
                 tree.Disposed += TreeDisposed;
             }

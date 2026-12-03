@@ -117,6 +117,9 @@ namespace time_schedule
         {
             Program.fmMain = this;
             InitializeComponent();
+#if DEBUG
+            InitializeTestFormsMenu();
+#endif
             InitializeCanvasPilot();
             InitializeMainTheme();
             InitializeCalendarTaskToolTip();
@@ -139,6 +142,38 @@ namespace time_schedule
 
 
         }
+#if DEBUG
+        /// <summary>Добавляет команды испытательных форм до применения общей темы главного меню.</summary>
+        private void InitializeTestFormsMenu()
+        {
+            if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime)
+                return;
+
+            var menu = new ToolStripMenuItem("Испытательные формы");
+            menu.DropDownItems.Add("Контролы", null, (sender, e) => ShowTestForm(() => new fmTestControls()));
+            menu.DropDownItems.Add("Компоновка", null, (sender, e) => ShowTestForm(() => new fmTestLayout()));
+            menu.DropDownItems.Add("Диалоги", null, (sender, e) => ShowTestForm(() => new fmTestDialog()));
+            menuStrip1.Items.Add(menu);
+        }
+
+        /// <summary>Открывает испытательную форму с владельцем и освобождает её после закрытия.</summary>
+        /// <param name="createForm">Фабрика новой испытательной формы.</param>
+        private void ShowTestForm(Func<Form> createForm)
+        {
+            try
+            {
+                using (Form form = createForm()) form.ShowDialog(this);
+            }
+            catch (Exception ex) when (!(ex is OutOfMemoryException) &&
+                !(ex is ThreadAbortException) && !(ex is AccessViolationException))
+            {
+                Trace.WriteLine("TimeSchedule test form failed: " + ex);
+                MessageBox.Show(this, "Не удалось открыть или выполнить испытательную форму.\n\n" + ex.Message,
+                    "Испытательные формы", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+#endif
+
         public static Form1 SelfRef
         {
             get;

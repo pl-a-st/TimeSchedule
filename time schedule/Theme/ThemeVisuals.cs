@@ -85,6 +85,21 @@ namespace time_schedule
             finally { graphics.SmoothingMode = oldMode; }
         }
 
+        /// <summary>Рисует общую пиктограмму пошаговой прокрутки в штатной зоне нажатия.</summary>
+        /// <param name="graphics">Контекст рисования.</param>
+        /// <param name="bounds">Область штатной кнопки.</param>
+        /// <param name="horizontal">Горизонтальная полоса.</param>
+        /// <param name="direction">Знак направления прокрутки.</param>
+        /// <param name="color">Цвет пиктограммы.</param>
+        internal static void DrawScrollArrow(Graphics graphics, Rectangle bounds, bool horizontal, int direction, Color color)
+        {
+            if (bounds.Width < 7 || bounds.Height < 7) return;
+            int x = bounds.Left + bounds.Width / 2, y = bounds.Top + bounds.Height / 2;
+            Point[] points = horizontal ? new[] { new Point(x - direction * 2, y - 3), new Point(x + direction, y), new Point(x - direction * 2, y + 3) } :
+                new[] { new Point(x - 3, y - direction * 2), new Point(x, y + direction), new Point(x + 3, y - direction * 2) };
+            using (var pen = new Pen(color)) graphics.DrawLines(pen, points);
+        }
+
         /// <summary>Возвращает полную дату и полное русское название дня недели.</summary>
         internal static string CalendarDate(DateTime date)
         {

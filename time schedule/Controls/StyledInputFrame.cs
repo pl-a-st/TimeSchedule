@@ -20,11 +20,25 @@ namespace time_schedule
         /// <summary>Исходное поле, сохраняющее управление вводом и фокусом.</summary>
         private readonly Control input;
 
+        /// <summary>Использует внешнюю геометрию исходного поля без расширения рамки.</summary>
+        private readonly bool preserveLayout;
+        /// <summary>Высота исходного поля до применения визуального оформления.</summary>
+        private int layoutHeight;
+
+        /// <summary>Горизонтальный отступ содержимого в испытательном контракте.</summary>
+        internal const int ContentInset = 6;
+
+        /// <summary>Разрешает уточнение оформления без изменения ранее принятой оболочки.</summary>
+        protected bool PreservesLayout { get { return preserveLayout; } }
+
         /// <summary>Создаёт общую оболочку вокруг существующего поля.</summary>
         /// <param name="control">Оформляемое поле ввода.</param>
-        protected StyledInputFrame(Control control)
+        /// <param name="preserveLayout">Сохранять внешние границы и свойства компоновки.</param>
+        protected StyledInputFrame(Control control, bool preserveLayout = false)
         {
             input = control ?? throw new ArgumentNullException(nameof(control));
+            this.preserveLayout = preserveLayout;
+            if (preserveLayout) AutoScaleMode = AutoScaleMode.None;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             TabStop = false;
@@ -48,9 +62,41 @@ namespace time_schedule
                 NumericFrameDiagnostics.Capture(originalNumber, this, null, NumericDiagnosticPhase.BeforeAttach);
 #endif
             Rectangle originalBounds = input.Bounds;
+            int originalIndex = originalParent.Controls.GetChildIndex(input);
+            if (preserveLayout)
+                AttachPreservingLayout(originalParent, originalBounds, originalIndex);
+            else
+                AttachLegacyLayout(originalParent, originalBounds, originalIndex);
+            OnAttached();
+            UpdateTrialBackground();
+            UpdateTrialInputColors();
+            UpdateInputBounds();
+#if DEBUG
+            if (this is StyledNumericInputFrame numericFrame && input is NumericUpDown attachedNumber)
+            {
+                NumericFrameDiagnostics.Capture(attachedNumber, this,
+                    numericFrame.DiagnosticSpinner, NumericDiagnosticPhase.AfterLayout);
+                if (IsHandleCreated)
+                    BeginInvoke(new MethodInvoker(() =>
+                    {
+                        if (!IsDisposed && !attachedNumber.IsDisposed)
+                            NumericFrameDiagnostics.Capture(attachedNumber, this,
+                                numericFrame.DiagnosticSpinner, NumericDiagnosticPhase.AfterShown);
+                    }));
+            }
+#endif
+            Invalidate();
+            return true;
+        }
+
+        /// <summary>Сохраняет ранее принятый вариант рамки на рабочих формах.</summary>
+        /// <param name="originalParent">Исходный контейнер.</param>
+        /// <param name="originalBounds">Границы поля до оформления.</param>
+        /// <param name="originalIndex">Положение поля среди соседних контролов.</param>
+        private void AttachLegacyLayout(Control originalParent, Rectangle originalBounds, int originalIndex)
+        {
             AnchorStyles originalAnchor = input.Anchor;
             int originalTabIndex = input.TabIndex;
-            int originalIndex = originalParent.Controls.GetChildIndex(input);
             originalParent.SuspendLayout();
             SuspendLayout();
             try
@@ -73,31 +119,64 @@ namespace time_schedule
                 ResumeLayout(true);
                 originalParent.ResumeLayout(true);
             }
-            OnAttached();
-            UpdateInputBounds();
-#if DEBUG
-            if (this is StyledNumericInputFrame numericFrame && input is NumericUpDown attachedNumber)
+        }
+
+        /// <summary>Заменяет поле в компоновке его рамкой, сохраняя исходный экземпляр внутри.</summary>
+        /// <param name="parent">Исходный контейнер.</param>
+        /// <param name="bounds">Исходная внешняя геометрия.</param>
+        /// <param name="index">Исходный индекс в коллекции родителя.</param>
+        private void AttachPreservingLayout(Control parent, Rectangle bounds, int index)
+        {
+            var table = parent as TableLayoutPanel;
+            var flow = parent as FlowLayoutPanel;
+            var cell = table == null ? default(TableLayoutPanelCellPosition) : table.GetCellPosition(input);
+            int rowSpan = table == null ? 1 : table.GetRowSpan(input);
+            int columnSpan = table == null ? 1 : table.GetColumnSpan(input);
+            bool flowBreak = flow != null && flow.GetFlowBreak(input);
+            parent.SuspendLayout();
+            SuspendLayout();
+            try
             {
-                NumericFrameDiagnostics.Capture(attachedNumber, this,
-                    numericFrame.DiagnosticSpinner, NumericDiagnosticPhase.AfterLayout);
-                if (IsHandleCreated)
-                    BeginInvoke(new MethodInvoker(() =>
-                    {
-                        if (!IsDisposed && !attachedNumber.IsDisposed)
-                            NumericFrameDiagnostics.Capture(attachedNumber, this,
-                                numericFrame.DiagnosticSpinner, NumericDiagnosticPhase.AfterShown);
-                    }));
+                layoutHeight = bounds.Height;
+                Font = input.Font;
+                Margin = input.Margin;
+                Bounds = bounds;
+                TabIndex = input.TabIndex;
+                Anchor = input.Anchor;
+                Dock = input.Dock;
+                input.Dock = DockStyle.None;
+                Controls.Add(input);
+                input.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+                parent.Controls.Add(this);
+                parent.Controls.SetChildIndex(this, index);
+                if (table != null)
+                {
+                    table.SetCellPosition(this, cell);
+                    table.SetRowSpan(this, rowSpan);
+                    table.SetColumnSpan(this, columnSpan);
+                }
+                if (flow != null) flow.SetFlowBreak(this, flowBreak);
             }
+            finally
+            {
+                ResumeLayout(false);
+                parent.ResumeLayout(true);
+            }
+#if DEBUG
+            Debug.WriteLine("TS-04 layout: " + input.Name + " / " + parent.Name +
+                ": z=" + index + " -> " + parent.Controls.GetChildIndex(this) +
+                ", bounds=" + bounds + " -> " + Bounds + ", dock=" + Dock + ", anchor=" + Anchor);
 #endif
-            Invalidate();
-            return true;
         }
 
         /// <summary>Позволяет специализированной оболочке завершить подключение к полю.</summary>
         protected virtual void OnAttached() { }
 
         /// <summary>Внутренние отступы исходного поля от визуальной рамки.</summary>
-        protected virtual Padding InputInsets { get { return new Padding(2); } }
+        protected virtual Padding InputInsets
+        {
+            get { return preserveLayout ? new Padding(ContentInset, 2, ContentInset, 2) : new Padding(2); }
+        }
 
         /// <summary>Сохраняет размер поля при изменении размеров содержащей его панели.</summary>
         protected override void OnResize(EventArgs e)
@@ -106,15 +185,28 @@ namespace time_schedule
             UpdateInputBounds();
         }
 
-        /// <summary>Центрирует однострочное поле внутри рамки, не меняя его высоту.</summary>
+        /// <summary>Учитывает высоту нативного поля при растяжении однострочной ячейки через Dock.</summary>
+        private int FrameHeight
+        {
+            get
+            {
+                if (!preserveLayout || input == null || input is TextBoxBase text && text.Multiline)
+                    return ClientSize.Height;
+                return Math.Min(ClientSize.Height, Math.Max(layoutHeight, input.PreferredSize.Height + InputInsets.Vertical));
+            }
+        }
+
+        /// <summary>Центрирует однострочное поле внутри рамки, а многострочному предоставляет всю область.</summary>
         private void UpdateInputBounds()
         {
             if (input == null || input.IsDisposed || input.Parent != this) return;
             Padding insets = InputInsets;
             input.Width = Math.Max(1, ClientSize.Width - insets.Left - insets.Right);
-            if (input is TextBox text && text.Multiline)
-                input.Height = Math.Max(1, ClientSize.Height - insets.Top - insets.Bottom);
-            input.Top = Math.Max(insets.Top, (ClientSize.Height - input.Height) / 2);
+            int height = FrameHeight;
+            if (input is TextBoxBase text && (text.Multiline || preserveLayout && !text.AutoSize))
+                input.Height = Math.Max(1, height - insets.Vertical);
+            input.Top = preserveLayout && input is TextBoxBase multiline && multiline.Multiline
+                ? insets.Top : Math.Max(insets.Top, (height - input.Height) / 2);
             input.Left = insets.Left;
         }
 
@@ -123,7 +215,7 @@ namespace time_schedule
         {
             ThemePalette colors = ThemeManager.Palette;
             e.Graphics.Clear(Parent == null ? colors.Window : Parent.BackColor);
-            Rectangle bounds = new Rectangle(0, 0, Width - 1, Height - 1);
+            Rectangle bounds = new Rectangle(0, 0, Width - 1, FrameHeight - 1);
             if (bounds.Width < 2 || bounds.Height < 2) return;
             Color outline = ThemeVisuals.InputBorderColor(input.Enabled, input.ContainsFocus);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -136,8 +228,38 @@ namespace time_schedule
             }
         }
 
+        /// <summary>Синхронизирует фон под скруглениями с фактическим контейнером.</summary>
+        private void UpdateTrialBackground()
+        {
+            if (!preserveLayout || Parent == null || IsDisposed || Disposing) return;
+            if (BackColor != Parent.BackColor) BackColor = Parent.BackColor;
+        }
+
+        /// <summary>Поддерживает фон декораторов при изменении цвета родителя.</summary>
+        /// <param name="e">Данные события изменения цвета.</param>
+        protected override void OnParentBackColorChanged(EventArgs e)
+        {
+            base.OnParentBackColorChanged(e);
+            UpdateTrialBackground();
+        }
+
+        /// <summary>Согласует поверхность числового поля и списка с состоянием доступности в новом режиме.</summary>
+        private void UpdateTrialInputColors()
+        {
+            if (!preserveLayout || input.IsDisposed || input is TextBoxBase) return;
+            ThemePalette palette = ThemeManager.Palette;
+            Color background = input.Enabled ? palette.Surface : palette.ButtonDisabled;
+            Color foreground = input.Enabled ? palette.Text : ThemeVisuals.DisabledText;
+            if (input.BackColor != background) input.BackColor = background;
+            if (input.ForeColor != foreground) input.ForeColor = foreground;
+        }
+
         /// <summary>Обновляет границу при фокусе, блокировке и смене темы.</summary>
-        private void InputFocusChanged(object sender, EventArgs e) { Invalidate(); }
+        private void InputFocusChanged(object sender, EventArgs e)
+        {
+            UpdateTrialInputColors();
+            Invalidate();
+        }
 
         /// <summary>Не удерживает оболочку после уничтожения исходного поля.</summary>
         private void InputDisposed(object sender, EventArgs e) { if (!IsDisposed) Dispose(); }
@@ -145,6 +267,8 @@ namespace time_schedule
         /// <summary>Обновляет рамку без изменения значения или режима ввода.</summary>
         private void ThemeChanged(object sender, EventArgs e)
         {
+            UpdateTrialBackground();
+            UpdateTrialInputColors();
             Invalidate();
 #if DEBUG
             if (this is StyledNumericInputFrame numericFrame &&
@@ -177,13 +301,36 @@ namespace time_schedule
     internal sealed class StyledPlainInputFrame : StyledInputFrame
     {
         /// <summary>Сохраняемая строка ввода.</summary>
-        private readonly TextBox text;
+        private readonly TextBoxBase text;
+        /// <summary>Разрешает тематические полосы прокрутки в испытательной оболочке.</summary>
+        private readonly bool themeScroll;
 
-        /// <summary>Оформляет существующее текстовое поле.</summary>
-        internal StyledPlainInputFrame(TextBox control) : base(control) { text = control; }
+        /// <summary>Оформляет существующее текстовое поле любого поддерживаемого типа.</summary>
+        /// <param name="control">Оригинальный текстовый контрол.</param>
+        /// <param name="preserveLayout">Использовать новый контракт компоновки и прокрутки.</param>
+        internal StyledPlainInputFrame(TextBoxBase control, bool preserveLayout = false) : base(control, preserveLayout)
+        {
+            text = control;
+            themeScroll = preserveLayout;
+        }
 
-        /// <summary>Убирает двойную системную рамку, сохраняя режим ввода и значение.</summary>
-        protected override void OnAttached() { text.BorderStyle = BorderStyle.None; }
+        /// <summary>Сохраняет полную высоту многострочной области и отступ до полосы прокрутки.</summary>
+        protected override Padding InputInsets
+        {
+            get
+            {
+                if (!PreservesLayout || text == null) return base.InputInsets;
+                if (text is StyledCalendarDateTextBox) return new Padding(2);
+                return text.Multiline ? new Padding(ContentInset, 1, 2, 1) : base.InputInsets;
+            }
+        }
+
+        /// <summary>Убирает двойную системную рамку и оформляет имеющиеся нативные полосы прокрутки.</summary>
+        protected override void OnAttached()
+        {
+            text.BorderStyle = BorderStyle.None;
+            if (themeScroll && text.Multiline) new StyledTextScrollOverlay(text);
+        }
     }
 
     /// <summary>
@@ -198,10 +345,16 @@ namespace time_schedule
         private StyledNumericSpinner spinner;
 
         /// <summary>Оформляет существующее числовое поле без изменения его типа и событий.</summary>
-        internal StyledNumericInputFrame(NumericUpDown control) : base(control) { number = control; }
+        /// <param name="control">Оригинальное числовое поле.</param>
+        /// <param name="preserveLayout">Сохранять внешние границы при компоновке.</param>
+        internal StyledNumericInputFrame(NumericUpDown control, bool preserveLayout = false)
+            : base(control, preserveLayout) { number = control; }
 
         /// <summary>Оставляет небольшой отступ текста от скруглённой левой границы.</summary>
-        protected override Padding InputInsets { get { return new Padding(6, 2, 2, 2); } }
+        protected override Padding InputInsets
+        {
+            get { return PreservesLayout ? new Padding(ContentInset, 2, 4, 2) : new Padding(6, 2, 2, 2); }
+        }
 
         /// <summary>Подключает рамку и стрелки как единый визуальный компонент.</summary>
         protected override void OnAttached()
@@ -225,6 +378,54 @@ namespace time_schedule
             {
                 spinner.Dispose();
                 spinner = null;
+            }
+            base.Dispose(disposing);
+        }
+    }
+
+    /// <summary>Занимает одну позицию компоновки, включая список и его существующие декораторы.</summary>
+    internal sealed class StyledLayoutComboFrame : StyledInputFrame
+    {
+        /// <summary>Исходный список, не заменяемый оформлением.</summary>
+        private readonly ComboBox combo;
+
+        /// <summary>Создаёт контейнер для штатного поля и его поверхностей.</summary>
+        internal StyledLayoutComboFrame(ComboBox control) : base(control, true) { combo = control; }
+
+        /// <summary>Сохраняет полную ширину исходной поверхности списка.</summary>
+        protected override Padding InputInsets { get { return Padding.Empty; } }
+
+        /// <summary>Оставляет отрисовку единственной рамки существующим поверхностям списка.</summary>
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Parent == null ? ThemeManager.Palette.Window : Parent.BackColor);
+        }
+
+        /// <summary>Использует общий декоратор для свободного ввода.</summary>
+        protected override void OnAttached()
+        {
+            if (combo.DropDownStyle != ComboBoxStyle.DropDownList)
+                ThemeControlStyler.EnsureInPlaceFrame(combo);
+            combo.HandleCreated += UpdateEditInset;
+            combo.FontChanged += UpdateEditInset;
+            combo.DropDownStyleChanged += UpdateEditInset;
+            UpdateEditInset(combo, EventArgs.Empty);
+        }
+
+        /// <summary>Восстанавливает отступ при пересоздании нативной строки и смене шрифта.</summary>
+        private void UpdateEditInset(object sender, EventArgs e)
+        {
+            StyledComboPopupScrollBar.ApplyEditInset(combo, ContentInset);
+        }
+
+        /// <summary>Снимает подписки строки ввода вместе с испытательной оболочкой.</summary>
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                combo.HandleCreated -= UpdateEditInset;
+                combo.FontChanged -= UpdateEditInset;
+                combo.DropDownStyleChanged -= UpdateEditInset;
             }
             base.Dispose(disposing);
         }

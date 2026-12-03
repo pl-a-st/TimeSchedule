@@ -41,13 +41,13 @@
             this.lBxTasks.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.lBxTasks.Location = new System.Drawing.Point(16, 60);
             this.lBxTasks.Name = "lBxTasks";
-            this.lBxTasks.Size = new System.Drawing.Size(452, 446);
+            this.lBxTasks.Size = new System.Drawing.Size(443, 446);
             this.lBxTasks.TabIndex = 0;
             // 
             // btnSelectTask
             // 
             this.btnSelectTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnSelectTask.Location = new System.Drawing.Point(474, 60);
+            this.btnSelectTask.Location = new System.Drawing.Point(470, 60);
             this.btnSelectTask.Name = "btnSelectTask";
             this.btnSelectTask.Size = new System.Drawing.Size(75, 23);
             this.btnSelectTask.TabIndex = 1;
@@ -60,7 +60,7 @@
             this.tBxTargetTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.tBxTargetTask.Location = new System.Drawing.Point(16, 34);
             this.tBxTargetTask.Name = "tBxTargetTask";
-            this.tBxTargetTask.Size = new System.Drawing.Size(452, 20);
+            this.tBxTargetTask.Size = new System.Drawing.Size(443, 20);
             this.tBxTargetTask.TabIndex = 2;
             this.tBxTargetTask.TextChanged += new System.EventHandler(this.tBxTargetTask_TextChanged);
             // 
@@ -76,7 +76,7 @@
             // bTnCacel
             // 
             this.bTnCacel.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.bTnCacel.Location = new System.Drawing.Point(474, 89);
+            this.bTnCacel.Location = new System.Drawing.Point(470, 89);
             this.bTnCacel.Name = "bTnCacel";
             this.bTnCacel.Size = new System.Drawing.Size(75, 23);
             this.bTnCacel.TabIndex = 1;

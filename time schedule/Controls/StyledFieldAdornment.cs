@@ -19,7 +19,7 @@ namespace time_schedule
         private bool synchronizing;
 
         /// <summary>Создаёт рамку над существующим полем без перемещения поля.</summary>
-        /// <param name="target">Существующий ComboBox, DateTimePicker или NumericUpDown.</param>
+        /// <param name="target">Существующее поле ввода, геометрия которого сохраняется.</param>
         internal StyledFieldAdornment(Control target)
         {
             field = target ?? throw new ArgumentNullException(nameof(target));
@@ -27,6 +27,13 @@ namespace time_schedule
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             TabStop = false;
             if (field is ComboBox combo) dropDownGlyph = new ComboDropDownGlyph(combo);
+            if (field is TextBox text)
+            {
+                SetStyle(ControlStyles.Selectable, false);
+                text.BorderStyleChanged += FieldChanged;
+                text.HandleCreated += FieldChanged;
+                text.BackColorChanged += FieldChanged;
+            }
             field.LocationChanged += FieldChanged;
             field.SizeChanged += FieldChanged;
             field.VisibleChanged += FieldChanged;
@@ -45,7 +52,11 @@ namespace time_schedule
             if (field.IsDisposed || IsDisposed) return;
             if (!ReferenceEquals(Parent, field.Parent))
             {
-                if (Parent != null) Parent.Layout -= ParentLayout;
+                if (Parent != null)
+                {
+                    Parent.Layout -= ParentLayout;
+                    if (field is TextBox) Parent.Controls.Remove(this);
+                }
                 if (field.Parent == null) { Visible = false; return; }
                 field.Parent.Controls.Add(this);
                 field.Parent.Layout += ParentLayout;
@@ -75,6 +86,11 @@ namespace time_schedule
         /// <summary>Оставляет доступной всю внутреннюю область штатного поля ввода.</summary>
         private void UpdateHitRegion()
         {
+            if (field is TextBox text)
+            {
+                UpdateTextBorderRegion(text);
+                return;
+            }
             if (Width < 3 || Height < 3) return;
             int edge = field is NumericUpDown ? 2 : 1;
             using (var border = new Region(new Rectangle(0, 0, Width, edge)))
@@ -91,6 +107,41 @@ namespace time_schedule
                 Region = border.Clone();
                 if (old != null) old.Dispose();
             }
+        }
+
+        /// <summary>Ограничивает накладку нативной неклиентской рамкой, исключая всю область редактирования.</summary>
+        /// <param name="text">Поле с сохранённой штатной рамкой и геометрией.</param>
+        private void UpdateTextBorderRegion(TextBox text)
+        {
+            using (var border = new Region())
+            {
+                border.MakeEmpty();
+                if (text.IsHandleCreated && text.Parent != null && text.BorderStyle != BorderStyle.None &&
+                    Width >= 3 && Height >= 3)
+                {
+                    Rectangle client = text.Parent.RectangleToClient(text.RectangleToScreen(text.ClientRectangle));
+                    client.Offset(-text.Left, -text.Top);
+                    border.Union(ClientRectangle);
+                    border.Exclude(client);
+                }
+                Region previous = Region;
+                Region = border.Clone();
+                if (previous != null) previous.Dispose();
+            }
+        }
+
+        /// <summary>Оставляет штатному TextBox обработку мыши даже на декоративной границе.</summary>
+        /// <param name="m">Сообщение окна декоративной рамки.</param>
+        protected override void WndProc(ref Message m)
+        {
+            const int WmNcHitTest = 0x0084;
+            const int HtTransparent = -1;
+            if (field is TextBox && m.Msg == WmNcHitTest)
+            {
+                m.Result = new IntPtr(HtTransparent);
+                return;
+            }
+            base.WndProc(ref m);
         }
 
         /// <summary>Рисует скруглённый контур и маскирует прямые углы исходного поля его собственным цветом.</summary>
@@ -135,6 +186,12 @@ namespace time_schedule
         {
             if (disposing)
             {
+                if (field is TextBox text)
+                {
+                    text.BorderStyleChanged -= FieldChanged;
+                    text.HandleCreated -= FieldChanged;
+                    text.BackColorChanged -= FieldChanged;
+                }
                 field.LocationChanged -= FieldChanged;
                 field.SizeChanged -= FieldChanged;
                 field.VisibleChanged -= FieldChanged;
@@ -194,6 +251,11 @@ namespace time_schedule
             protected override void OnPaint(PaintEventArgs e)
             {
                 ThemePalette palette = ThemeManager.Palette;
+                if (combo.Parent is StyledLayoutComboFrame)
+                {
+                    DrawUnifiedSurface(e.Graphics, palette);
+                    return;
+                }
                 e.Graphics.Clear(Enabled ? palette.Surface : palette.ButtonDisabled);
                 if (hovered && Enabled)
                 {
@@ -206,6 +268,36 @@ namespace time_schedule
                     Math.Max(0, Height - 4));
                 ThemeVisuals.DrawDropDownArrow(e.Graphics, glyph, Enabled);
                 DrawOuterBorder(e.Graphics);
+            }
+
+            /// <summary>Закрашивает стрелку только внутри общего скруглённого контура.</summary>
+            /// <param name="graphics">Контекст области стрелки.</param>
+            /// <param name="palette">Текущая палитра.</param>
+            private void DrawUnifiedSurface(Graphics graphics, ThemePalette palette)
+            {
+                graphics.Clear(combo.Parent.BackColor);
+                Rectangle outline = new Rectangle(combo.Left - Left, combo.Top - Top,
+                    combo.Width - 1, combo.Height - 1);
+                if (outline.Width < 3 || outline.Height < 3) return;
+                GraphicsState state = graphics.Save();
+                try
+                {
+                    graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                    using (GraphicsPath path = ThemeVisuals.InputPath(outline))
+                    using (var fill = new SolidBrush(combo.BackColor))
+                    {
+                        graphics.FillPath(fill, path);
+                        graphics.SetClip(path, CombineMode.Intersect);
+                        if (hovered && Enabled)
+                            using (var hover = new SolidBrush(Color.FromArgb(60, palette.ButtonHover)))
+                                graphics.FillRectangle(hover, ClientRectangle);
+                        using (var separator = new Pen(Color.FromArgb(85, palette.Grid)))
+                            graphics.DrawLine(separator, 0, 4, 0, Height - 5);
+                        ThemeVisuals.DrawDropDownArrow(graphics, ClientRectangle, Enabled);
+                    }
+                }
+                finally { graphics.Restore(state); }
+                DrawOuterBorder(graphics);
             }
 
             /// <summary>

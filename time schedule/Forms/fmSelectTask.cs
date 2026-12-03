@@ -23,43 +23,10 @@ namespace time_schedule
             AcceptButton = btnSelectTask;
             CancelButton = bTnCacel;
         }
-        /// <summary>
-        /// Выравнивает поле поиска, список задач и кнопки с сохранением
-        /// одинаковых боковых отступов после применения темы.
-        /// </summary>
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
 
-            Control content = lBxTasks.Parent;
-            Control search = ThemeControlStyler.GetVisualControl(tBxTargetTask);
+        /// <summary>Включает пилот общего оформления TextBox без переноса в декоративный контейнер.</summary>
+        internal override bool UseInPlaceTextInputFrames { get { return true; } }
 
-            if (content == null || search == null ||
-                search.Parent != content ||
-                btnSelectTask.Parent != content ||
-                bTnCacel.Parent != content)
-                return;
-
-            int margin = lBxTasks.Left;
-            int gap = Math.Max(6, margin * 2 / 3);
-
-            int buttonLeft = content.ClientSize.Width
-                - margin - btnSelectTask.Width;
-
-            int listWidth = buttonLeft - gap - lBxTasks.Left;
-            if (listWidth <= 0) return;
-
-            btnSelectTask.Left = buttonLeft;
-            bTnCacel.Left = buttonLeft;
-
-            lBxTasks.Width = listWidth;
-
-            search.SetBounds(
-                lBxTasks.Left,
-                search.Top,
-                listWidth,
-                search.Height);
-        }
         private void btnSelectTask_Click(object sender, EventArgs e)
         {
             if (lBxTasks.SelectedIndex == -1)

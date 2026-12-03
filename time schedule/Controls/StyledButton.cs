@@ -6,7 +6,7 @@ using System.Windows.Forms;
 namespace time_schedule
 {
     /// <summary>Плоская матовая кнопка с единым оформлением для обеих тем.</summary>
-    internal sealed class StyledButton : Button
+    public sealed class StyledButton : Button
     {
         /// <summary>Использовать акцентный фон вместо обычного.</summary>
         internal bool IsAccent { get; set; }
@@ -18,8 +18,9 @@ namespace time_schedule
         private bool pressed;
 
         /// <summary>Настраивает буферизацию и подписку на изменения палитры.</summary>
-        internal StyledButton()
+        public StyledButton()
         {
+            if (!ThemeApplication.IsStarted) return;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
             FlatStyle = FlatStyle.Flat;
@@ -59,6 +60,11 @@ namespace time_schedule
         /// <summary>Рисует плоскую матовую поверхность, подпись и индикатор фокуса.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
+            if (!ThemeApplication.IsStarted || ThemeBasicControls.IsPilot(this))
+            {
+                base.OnPaint(e);
+                return;
+            }
             ThemePalette colors = ThemeManager.Palette;
             Color fill = !Enabled ? colors.ButtonDisabled : pressed ? colors.ButtonPressed :
                 hovered ? colors.ButtonHover : IsAccent ? colors.Accent : colors.Button;
@@ -84,12 +90,7 @@ namespace time_schedule
             Color fill, Color foreground, string caption, Font font, int radius, bool focused, Color focus)
         {
             if (bounds.Width <= 0 || bounds.Height <= 0) return;
-            graphics.Clear(background);
-            graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            using (GraphicsPath path = RoundedRectangle(bounds, Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2)))
-            using (SolidBrush brush = new SolidBrush(fill))
-                graphics.FillPath(brush, path);
+            DrawBackground(graphics, bounds, background, fill, radius);
             TextFormatFlags textFlags = TextFormatFlags.HorizontalCenter |
                 TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis;
             if (string.IsNullOrEmpty(caption) || caption.IndexOf('\n') < 0)
@@ -103,8 +104,24 @@ namespace time_schedule
             }
         }
 
+        /// <summary>Рисует чистую поверхность кнопки без остаточного прямоугольного контура.</summary>
+        /// <param name="graphics">Контекст рисования.</param>
+        /// <param name="bounds">Границы поверхности.</param>
+        /// <param name="background">Фон родителя.</param>
+        /// <param name="fill">Цвет поверхности.</param>
+        /// <param name="radius">Радиус скругления.</param>
+        internal static void DrawBackground(Graphics graphics, Rectangle bounds, Color background, Color fill, int radius)
+        {
+            graphics.Clear(background);
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using (GraphicsPath path = RoundedRectangle(bounds, Math.Min(radius, Math.Min(bounds.Width, bounds.Height) / 2)))
+            using (SolidBrush brush = new SolidBrush(fill))
+                graphics.FillPath(brush, path);
+        }
+
         /// <summary>Создаёт границу скруглённого прямоугольника с ограниченным радиусом.</summary>
-        private static GraphicsPath RoundedRectangle(Rectangle rect, int radius)
+        internal static GraphicsPath RoundedRectangle(Rectangle rect, int radius)
         {
             GraphicsPath path = new GraphicsPath();
             if (radius <= 0) { path.AddRectangle(rect); return path; }

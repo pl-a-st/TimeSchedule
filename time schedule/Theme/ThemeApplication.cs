@@ -13,6 +13,9 @@ namespace time_schedule
         /// <summary>Признак однократной инициализации.</summary>
         private static bool started;
 
+        /// <summary>Признак запуска общей системы оформления из точки входа приложения, отсутствующий в Designer.</summary>
+        internal static bool IsStarted { get { return started; } }
+
         /// <summary>Начинает наблюдение за окнами в штатном UI-потоке приложения.</summary>
         internal static void Start()
         {

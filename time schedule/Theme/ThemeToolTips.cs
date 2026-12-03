@@ -1,0 +1,160 @@
+﻿using System;
+using System.ComponentModel;
+using System.Drawing;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Windows.Forms;
+
+namespace time_schedule
+{
+    /// <summary>Оформляет компоненты ToolTip и штатные подсказки списков, не меняя текст, задержки или выбор элементов.</summary>
+    internal static class ThemeToolTips
+    {
+        /// <summary>Компоненты с установленным тематическим оформлением.</summary>
+        private static readonly ConditionalWeakTable<ToolTip, object> components = new ConditionalWeakTable<ToolTip, object>();
+        /// <summary>Состояние оформления встроенных подсказок, привязанное к исходному контролу.</summary>
+        private static readonly ConditionalWeakTable<Control, NativeTip> nativeTips = new ConditionalWeakTable<Control, NativeTip>();
+        /// <summary>Штатные сообщения получения HWND встроенных подсказок и задания их цветов.</summary>
+        private const int TreeGetToolTips = 0x1119, ListGetToolTips = 0x104E, SetTipBackground = 0x0413, SetTipText = 0x0414;
+
+        /// <summary>Находит не входящие в Controls компоненты, объявленные в Designer формы, после её создания.</summary>
+        internal static void ApplyForm(Form form)
+        {
+            for (Type type = form.GetType(); type != null && type != typeof(Form); type = type.BaseType)
+            {
+                foreach (FieldInfo field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+                {
+                    if (!typeof(ToolTip).IsAssignableFrom(field.FieldType) && !typeof(IContainer).IsAssignableFrom(field.FieldType)) continue;
+                    try
+                    {
+                        object value = field.GetValue(form);
+                        if (value is ToolTip tip) ApplyComponent(tip);
+                        else if (value is IContainer container)
+                            foreach (IComponent component in container.Components)
+                                if (component is ToolTip containedTip) ApplyComponent(containedTip);
+                    }
+                    catch (Exception ex) when (ex is MemberAccessException || ex is InvalidOperationException || ex is ArgumentException || ex is System.Security.SecurityException)
+                    { System.Diagnostics.Trace.WriteLine("TS-04 tooltip discovery fallback: " + ex); }
+                }
+            }
+        }
+
+        /// <summary>Устанавливает общую палитру; не перехватывает чужую владельческую отрисовку.</summary>
+        private static void ApplyComponent(ToolTip tip)
+        {
+            bool attached = components.TryGetValue(tip, out _);
+            if (tip.OwnerDraw && !attached) return;
+            ThemePalette palette = ThemeManager.Palette;
+            tip.BackColor = palette.Surface;
+            tip.ForeColor = palette.Text;
+            if (attached || tip.IsBalloon || tip.ToolTipIcon != ToolTipIcon.None || !string.IsNullOrEmpty(tip.ToolTipTitle)) return;
+            components.Add(tip, new object());
+            tip.Draw += DrawTip;
+            tip.Disposed += TipDisposed;
+            tip.OwnerDraw = true;
+        }
+
+        /// <summary>Рисует простую подсказку в штатных границах, сохраняя определённый WinForms размер окна.</summary>
+        private static void DrawTip(object sender, DrawToolTipEventArgs e)
+        {
+            ThemePalette palette = ThemeManager.Palette;
+            try
+            {
+                using (var brush = new SolidBrush(palette.Surface)) e.Graphics.FillRectangle(brush, e.Bounds);
+                if (e.Bounds.Width > 1 && e.Bounds.Height > 1)
+                    using (var pen = new Pen(palette.Grid)) e.Graphics.DrawRectangle(pen, e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 1, e.Bounds.Height - 1);
+                TextRenderer.DrawText(e.Graphics, e.ToolTipText, e.Font, e.Bounds, palette.Text,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak);
+            }
+            catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException)
+            {
+                System.Diagnostics.Trace.WriteLine("TS-04 tooltip draw fallback: " + ex);
+                try { e.DrawBackground(); e.DrawBorder(); e.DrawText(); }
+                catch (Exception fallback) when (fallback is ExternalException || fallback is ArgumentException || fallback is InvalidOperationException)
+                { System.Diagnostics.Trace.WriteLine("TS-04 tooltip default drawing failed: " + fallback); }
+            }
+        }
+
+        /// <summary>Снимает подписки вместе с исходным компонентом.</summary>
+        private static void TipDisposed(object sender, EventArgs e)
+        {
+            ToolTip tip = (ToolTip)sender;
+            tip.Draw -= DrawTip;
+            tip.Disposed -= TipDisposed;
+            components.Remove(tip);
+        }
+
+        /// <summary>Оформляет встроенное окно подсказок TreeView/ListView, в том числе окно, созданное позже.</summary>
+        internal static void ApplyControl(Control control)
+        {
+            if (!(control is TreeView) && !(control is ListView)) return;
+            if (!nativeTips.TryGetValue(control, out NativeTip state))
+            {
+                state = new NativeTip(control);
+                nativeTips.Add(control, state);
+            }
+            state.Refresh();
+        }
+
+        /// <summary>Наблюдает за встроенной подсказкой, не владея её HWND и не уничтожая его.</summary>
+        private sealed class NativeTip
+        {
+            /// <summary>Исходный контрол, создающий подсказки.</summary>
+            private readonly Control source;
+            /// <summary>HWND и палитра, которым уже переданы цвета.</summary>
+            private IntPtr themed;
+            private ThemePalette applied;
+            /// <summary>Подписывается на создание HWND и возможное ленивое создание подсказки.</summary>
+            internal NativeTip(Control control)
+            {
+                source = control;
+                source.HandleCreated += HandleCreated;
+                source.HandleDestroyed += HandleDestroyed;
+                source.MouseMove += MouseMove;
+                source.Disposed += Disposed;
+            }
+            /// <summary>Восстанавливает оформление после пересоздания исходного HWND.</summary>
+            private void HandleCreated(object sender, EventArgs e) { Refresh(); }
+            /// <summary>Сбрасывает сведения об уже уничтоженной подсказке.</summary>
+            private void HandleDestroyed(object sender, EventArgs e) { themed = IntPtr.Zero; applied = null; }
+            /// <summary>Проверяет нативную подсказку после возможного ленивого создания.</summary>
+            private void MouseMove(object sender, MouseEventArgs e) { Refresh(); }
+            /// <summary>Передаёт цвета реально существующему окну подсказки один раз на HWND и палитру.</summary>
+            internal void Refresh()
+            {
+                if (source.IsDisposed || source.Disposing || !source.IsHandleCreated || !ThemeBasicControls.IsPilot(source)) return;
+                IntPtr hwnd = SendMessage(source.Handle, source is TreeView ? TreeGetToolTips : ListGetToolTips, IntPtr.Zero, IntPtr.Zero);
+                if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) { themed = IntPtr.Zero; applied = null; return; }
+                ThemePalette palette = ThemeManager.Palette;
+                if (themed == hwnd && ReferenceEquals(applied, palette)) return;
+                try
+                {
+                    int result = SetWindowTheme(hwnd, string.Empty, string.Empty);
+                    if (result < 0) throw new ExternalException("Не удалось применить цвета встроенной подсказки.", result);
+                    SendMessage(hwnd, SetTipBackground, new IntPtr(ColorTranslator.ToWin32(palette.Surface)), IntPtr.Zero);
+                    SendMessage(hwnd, SetTipText, new IntPtr(ColorTranslator.ToWin32(palette.Text)), IntPtr.Zero);
+                }
+                catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException)
+                { System.Diagnostics.Trace.WriteLine("TS-04 native tooltip fallback: " + ex); }
+                themed = hwnd;
+                applied = palette;
+            }
+            /// <summary>Снимает наблюдение, не изменяя время жизни нативной подсказки.</summary>
+            private void Disposed(object sender, EventArgs e)
+            {
+                source.HandleCreated -= HandleCreated;
+                source.HandleDestroyed -= HandleDestroyed;
+                source.MouseMove -= MouseMove;
+                source.Disposed -= Disposed;
+                nativeTips.Remove(source);
+            }
+        }
+        /// <summary>Управляет системным стилем окна подсказки.</summary>
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] private static extern int SetWindowTheme(IntPtr hwnd, string app, string idList);
+        /// <summary>Передаёт штатную команду подсказке или исходному контролу.</summary>
+        [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern IntPtr SendMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+        /// <summary>Проверяет существование нативного HWND.</summary>
+        [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindow(IntPtr hwnd);
+    }
+}

@@ -34,39 +34,49 @@ namespace time_schedule
         /// </summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
-            Color background = Parent != null ? Parent.BackColor : palette.Window;
-            e.Graphics.Clear(background);
-            if (ClientSize.Width <= 2 || ClientSize.Height <= 2) return;
+            if (!ThemeApplication.IsStarted) { base.OnPaint(e); return; }
+            DrawGroup(this, e.Graphics);
+        }
 
-            int top = Math.Max(1, Font.Height / 2);
-            int right = ClientSize.Width - 1;
-            int bottom = ClientSize.Height - 1;
-            string caption = Text ?? string.Empty;
-            Color frame = Enabled ? Blend(palette.Grid, background, BorderMix) : ThemeVisuals.InputBorderColor(false, false);
-            SmoothingMode previous = e.Graphics.SmoothingMode;
+        /// <summary>Рисует единую рамку и заголовок стандартной или специализированной группы.</summary>
+        /// <param name="group">Исходная группа без изменения её компоновки.</param>
+        /// <param name="graphics">Контекст рисования.</param>
+        internal static void DrawGroup(GroupBox group, Graphics graphics)
+        {
+            ThemePalette palette = ThemeManager.Palette;
+            Color background = group.Parent != null ? group.Parent.BackColor : palette.Window;
+            graphics.Clear(background);
+            if (group.ClientSize.Width <= 2 || group.ClientSize.Height <= 2) return;
+
+            int top = Math.Max(1, group.Font.Height / 2);
+            int right = group.ClientSize.Width - 1;
+            int bottom = group.ClientSize.Height - 1;
+            if (bottom <= top) return;
+            string caption = group.Text ?? string.Empty;
+            Color frame = group.Enabled ? Blend(palette.Grid, background, BorderMix) : ThemeVisuals.InputBorderColor(false, false);
+            SmoothingMode previous = graphics.SmoothingMode;
             try
             {
-                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 using (GraphicsPath path = ThemeVisuals.InputPath(
                     Rectangle.FromLTRB(0, top, right, bottom)))
                 using (Pen pen = new Pen(frame))
-                    e.Graphics.DrawPath(pen, path);
+                    graphics.DrawPath(pen, path);
             }
-            finally { e.Graphics.SmoothingMode = previous; }
+            finally { graphics.SmoothingMode = previous; }
 
             if (caption.Length == 0) return;
             int available = Math.Max(1, right - 18);
-            int labelWidth = TextRenderer.MeasureText(e.Graphics, caption, Font,
-                new Size(available, Font.Height + 2),
+            int labelWidth = TextRenderer.MeasureText(graphics, caption, group.Font,
+                new Size(available, group.Font.Height + 2),
                 TextFormatFlags.NoPadding | TextFormatFlags.SingleLine |
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix).Width;
             labelWidth = Math.Min(available, labelWidth);
             using (Brush cover = new SolidBrush(background))
-                e.Graphics.FillRectangle(cover, 7, top - 1, Math.Max(1, Math.Min(right - 9, labelWidth + 8)), 3);
-            Rectangle text = new Rectangle(9, 0, available, Font.Height + 2);
-            TextRenderer.DrawText(e.Graphics, caption, Font, text,
-                Enabled ? palette.Text : ThemeVisuals.DisabledText,
+                graphics.FillRectangle(cover, 7, top - 1, Math.Max(1, Math.Min(right - 9, labelWidth + 8)), 3);
+            Rectangle text = new Rectangle(9, 0, available, group.Font.Height + 2);
+            TextRenderer.DrawText(graphics, caption, group.Font, text,
+                group.Enabled ? palette.Text : ThemeVisuals.DisabledText,
                 TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis |
                 TextFormatFlags.VerticalCenter);

@@ -9,8 +9,8 @@ namespace time_schedule
     /// <summary>Базовая форма с собственным заголовком и штатной обработкой границ окна Windows.</summary>
     public class StyledWindowForm : Form
     {
-        /// <summary>Заголовок, оформляемый общей палитрой.</summary>
-        private readonly StyledTitleBar titleBar;
+        /// <summary>Заголовок, создаваемый только в запущенном приложении после формирования содержимого.</summary>
+        private StyledTitleBar titleBar;
         /// <summary>Контейнер исходных элементов, сохраняемый при перестройке компоновки.</summary>
         private Panel clientContent;
         /// <summary>Контейнеры формы, отслеживаемые для оформления полей, добавляемых после открытия.</summary>
@@ -45,23 +45,43 @@ namespace time_schedule
         private const int WsSysMenu = 0x00080000;
         private const int MonitorDefaultToNearest = 2;
 
-        /// <summary>Оформляет только окно-потомок, не затрагивая остальные формы приложения.</summary>
-        protected StyledWindowForm()
+        /// <summary>Оставляет стандартную форму WinForms до завершения прикладной инициализации.</summary>
+        protected StyledWindowForm() { }
+
+        /// <summary>Подключает рабочий заголовок один раз, сохраняя исходный размер клиентской области.</summary>
+        private void EnsureWindowChrome()
         {
-            FormBorderStyle = FormBorderStyle.None;
-            titleBar = new StyledTitleBar(this);
-            Controls.Add(titleBar);
-            titleBar.BringToFront();
-            ThemeManager.Changed += WindowThemeChanged;
-            Disposed += WindowDisposed;
-            ApplyWindowFrame();
+            if (!ThemeApplication.IsStarted || titleBar != null || IsDisposed || Disposing) return;
+            Size contentSize = ClientSize;
+            allowResize = FormBorderStyle != FormBorderStyle.FixedDialog &&
+                FormBorderStyle != FormBorderStyle.FixedSingle &&
+                FormBorderStyle != FormBorderStyle.Fixed3D &&
+                FormBorderStyle != FormBorderStyle.FixedToolWindow;
+            SuspendLayout();
+            try
+            {
+                titleBar = new StyledTitleBar(this);
+                Controls.Add(titleBar);
+                titleBar.BringToFront();
+                ThemeManager.Changed += WindowThemeChanged;
+                Disposed += WindowDisposed;
+                bool frameAlreadyRemoved = FormBorderStyle == FormBorderStyle.None;
+                FormBorderStyle = FormBorderStyle.None;
+                if (frameAlreadyRemoved && IsHandleCreated) UpdateStyles();
+                ClientSize = contentSize;
+                ApplyWindowFrame();
+            }
+            finally { ResumeLayout(false); }
         }
 
         /// <summary>Нужно ли размещать содержимое под заголовком автоматически после InitializeComponent.</summary>
         protected virtual bool AutoPlaceClientContent { get { return true; } }
 
-        /// <summary>Высота собственного заголовка для позиционирования диалогов до первого показа.</summary>
-        protected int WindowChromeHeight { get { return titleBar.Height; } }
+        /// <summary>Фактическая или ожидаемая высота заголовка при расчёте размеров до показа окна.</summary>
+        protected int WindowChromeHeight
+        {
+            get { return titleBar != null ? titleBar.Height : ThemeApplication.IsStarted ? StyledTitleBar.DefaultHeight : 0; }
+        }
 
         /// <summary>Показывать переключатель темы в заголовке (по умолчанию только у главной формы).</summary>
         protected virtual bool ShowThemeSwitch { get { return false; } }
@@ -69,38 +89,42 @@ namespace time_schedule
         /// <summary>Оформлять ли стандартные элементы автоматически при открытии окна.</summary>
         protected virtual bool AutoThemeStandardControls { get { return true; } }
 
+        /// <summary>Включает пилотное оформление текстовых полей без изменения их родителя и размеров.</summary>
+        internal virtual bool UseInPlaceTextInputFrames { get { return false; } }
+
+        /// <summary>Разрешает испытание общей компоновки полей до её переноса на рабочие окна.</summary>
+        internal virtual bool UseUnifiedInputLayout { get { return false; } }
+
         /// <summary>Коллекция рабочих контролов независимо от размещения общего заголовка.</summary>
         protected Control.ControlCollection WindowContentControls
         {
             get { return clientContent != null ? clientContent.Controls : Controls; }
         }
 
-        /// <summary>Централизованно подключает заголовок к наследующим формам до их обработчиков Load.</summary>
+        /// <summary>Подключает оформление после формирования содержимого до прикладных обработчиков Load.</summary>
+        /// <param name="e">Данные события загрузки формы.</param>
         protected override void OnLoad(EventArgs e)
         {
-            titleBar.ConfigureThemeSwitch(ShowThemeSwitch);
-            if (AutoPlaceClientContent && clientContent == null)
+            if (ThemeApplication.IsStarted)
             {
-                bool fixedWindow = FormBorderStyle == FormBorderStyle.FixedDialog ||
-                    FormBorderStyle == FormBorderStyle.FixedSingle ||
-                    FormBorderStyle == FormBorderStyle.Fixed3D ||
-                    FormBorderStyle == FormBorderStyle.FixedToolWindow;
-                allowResize = !fixedWindow;
-                Size contentSize = ClientSize;
-                FormBorderStyle = FormBorderStyle.None;
-                ClientSize = contentSize;
+                if (AutoPlaceClientContent && clientContent == null)
+                    PlaceClientContentBelowTitleBar();
+                else
+                    EnsureWindowChrome();
+                titleBar.ConfigureThemeSwitch(ShowThemeSwitch);
                 titleBar.ConfigureWindowButtons(MinimizeBox, MaximizeBox && allowResize);
-                PlaceClientContentBelowTitleBar();
+                if (AutoThemeStandardControls)
+                    ThemeControlStyler.Apply(this, null);
             }
-            if (AutoThemeStandardControls)
-                ThemeControlStyler.Apply(this, null);
             base.OnLoad(e);
         }
 
-        /// <summary>Подключает оформление и декораторы полей после завершения первоначальной компоновки.</summary>
+        /// <summary>Подключает декораторы, требующие видимости полей, после завершения первоначальной компоновки.</summary>
+        /// <param name="e">Данные события первого показа формы.</param>
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            if (titleBar == null || IsDisposed || Disposing) return;
             RefreshStandardControlTheme();
             if (AutoThemeStandardControls)
                 ObserveThemeContainers(this);
@@ -151,7 +175,37 @@ namespace time_schedule
                 added is StyledListScrollBar || added is StyledListBoxOutline ||
                 added is StyledNumericSpinner || added is StyledTreeViewOverlay ||
                 added is StyledPanelScrollBar || added is StyledPanelScrollCorner ||
-                added is StyledTitleBar) return;
+                added is StyledTextScrollOverlay || added is StyledTitleBar) return;
+            if (UseUnifiedInputLayout && IsHandleCreated)
+            {
+                BeginInvoke(new MethodInvoker(() => ApplyTrialAddedControlTheme(added)));
+                return;
+            }
+            ApplyAddedControlTheme(added);
+        }
+
+        /// <summary>Сообщает о сбое испытательного оформления, не оставляя открытым частично оформленное окно.</summary>
+        /// <param name="added">Добавленный контрол испытательного окна.</param>
+        private void ApplyTrialAddedControlTheme(Control added)
+        {
+            try { ApplyAddedControlTheme(added); }
+            catch (Exception ex) when (!(ex is OutOfMemoryException) &&
+                !(ex is System.Threading.ThreadAbortException) && !(ex is AccessViolationException))
+            {
+                System.Diagnostics.Trace.WriteLine("TS-04 input layout: " + ex);
+                if (IsDisposed || Disposing) return;
+                MessageBox.Show(this, "Не удалось оформить добавленный контрол. Испытательное окно будет закрыто.\n\n" + ex.Message,
+                    "Испытательные формы", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
+            }
+        }
+
+        /// <summary>Оформляет добавленный контрол после завершения настройки его родителя и компоновки.</summary>
+        /// <param name="added">Поддерево, которое должно по-прежнему принадлежать текущей форме.</param>
+        private void ApplyAddedControlTheme(Control added)
+        {
+            if (added.IsDisposed || IsDisposed || Disposing || applyingAddedControlTheme ||
+                UseUnifiedInputLayout && !ReferenceEquals(added.FindForm(), this)) return;
             applyingAddedControlTheme = true;
             try
             {
@@ -177,7 +231,7 @@ namespace time_schedule
         /// </summary>
         protected void RefreshStandardControlTheme()
         {
-            if (!AutoThemeStandardControls || IsDisposed || Disposing) return;
+            if (titleBar == null || !AutoThemeStandardControls || IsDisposed || Disposing) return;
             ThemeControlStyler.Apply(this, null);
             if (!IsHandleCreated) return;
             ThemeControlStyler.EnsureInputFrames(this);
@@ -189,7 +243,7 @@ namespace time_schedule
         /// <summary>Обновляет рамку и стандартные контролы уже открытого окна без их пересоздания.</summary>
         private void WindowThemeChanged(object sender, EventArgs e)
         {
-            if (IsDisposed || Disposing) return;
+            if (titleBar == null || IsDisposed || Disposing) return;
             ApplyWindowFrame();
             if (IsHandleCreated)
                 RefreshStandardControlTheme();
@@ -211,7 +265,7 @@ namespace time_schedule
         /// <summary>Обновляет внешнюю геометрию окна и сохраняет место для рамки.</summary>
         private void ApplyWindowFrame()
         {
-            if (updatingFrame || titleBar == null || IsDisposed) return;
+            if (updatingFrame || titleBar == null || IsDisposed || Disposing) return;
             updatingFrame = true;
             try
             {
@@ -251,19 +305,22 @@ namespace time_schedule
             ApplyWindowFrame();
         }
 
-        /// <summary>Рисует внешнюю линию поверх рамочного отступа.</summary>
+        /// <summary>Рисует внешнюю линию только после подключения рабочей рамки.</summary>
+        /// <param name="e">Контекст штатной отрисовки формы.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);
-            ThemeWindowFrame.Draw(this, e.Graphics);
+            if (titleBar != null) ThemeWindowFrame.Draw(this, e.Graphics);
         }
 
-        /// <summary>Помещает исходные элементы ниже заголовка без перекрытия и изменения их координат.</summary>
+        /// <summary>Однократно помещает сформированное содержимое ниже рабочего заголовка.</summary>
         protected void PlaceClientContentBelowTitleBar()
         {
+            if (!ThemeApplication.IsStarted || clientContent != null || IsDisposed || Disposing) return;
             SuspendLayout();
             try
             {
+                EnsureWindowChrome();
                 Size originalClientSize = ClientSize;
                 var content = new Panel
                 {
@@ -314,12 +371,13 @@ namespace time_schedule
                 clientContent.BackColor = ThemeManager.Palette.Window;
         }
 
-        /// <summary>Сохраняет системные стили, необходимые для Snap, меню окна и изменения размеров.</summary>
+        /// <summary>Сохраняет системные стили Snap и resize только после подключения рабочего заголовка.</summary>
         protected override CreateParams CreateParams
         {
             get
             {
                 CreateParams parameters = base.CreateParams;
+                if (titleBar == null) return parameters;
                 parameters.Style |= WsSysMenu;
                 if (allowResize) parameters.Style |= WsThickFrame;
                 else parameters.Style &= ~WsThickFrame;
@@ -332,9 +390,15 @@ namespace time_schedule
             }
         }
 
-        /// <summary>Передаёт перемещение и resize системе Windows с учётом собственной верхней панели.</summary>
+        /// <summary>Передаёт перемещение и resize системе Windows после подключения рабочего заголовка.</summary>
+        /// <param name="m">Сообщение окна, передаваемое штатной обработке до подключения оформления.</param>
         protected override void WndProc(ref Message m)
         {
+            if (titleBar == null)
+            {
+                base.WndProc(ref m);
+                return;
+            }
             if (m.Msg == WmNcCalcSize || m.Msg == WmNcPaint)
             {
                 m.Result = IntPtr.Zero;

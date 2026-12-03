@@ -1,4 +1,5 @@
 ﻿using System;
+using System.ComponentModel;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -17,10 +18,14 @@ namespace time_schedule
         private bool synchronizing;
         /// <summary>Признак наведения на кнопку раскрытия.</summary>
         private bool hoverArrow;
+        /// <summary>Признак испытательной оболочки, сохраняющей внешнюю компоновку.</summary>
+        private readonly bool unifiedLayout;
         /// <summary>Создаёт поверхностный декоратор без смены родителя ComboBox.</summary>
         internal StyledComboBoxSkin(ComboBox source)
         {
             combo = source ?? throw new ArgumentNullException(nameof(source));
+            unifiedLayout = combo.Parent is StyledLayoutComboFrame;
+            if (unifiedLayout) combo.HandleCreated += SourceChanged;
             TabStop = false;
             Cursor = Cursors.Hand;
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
@@ -112,12 +117,14 @@ namespace time_schedule
                 e.Graphics.DrawPath(border, path);
             }
             ThemeVisuals.DrawDropDownArrow(e.Graphics, arrow, Enabled);
-            Rectangle text = new Rectangle(8, 0, Math.Max(0, arrow.Left - 12), Height);
+            int inset = unifiedLayout ? StyledInputFrame.ContentInset : 8;
+            Rectangle text = new Rectangle(inset, 0, Math.Max(0, arrow.Left - inset - 4), Height);
             if (text.Width > 0)
                 TextRenderer.DrawText(e.Graphics, combo.Text, combo.Font, text,
                     Enabled ? palette.Text : ThemeVisuals.DisabledText,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
-                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                    (unifiedLayout ? TextFormatFlags.NoPadding : (TextFormatFlags)0));
         }
 
         /// <summary>Область раскрытия для любого размера исходного списка.</summary>
@@ -173,7 +180,11 @@ namespace time_schedule
         /// <summary>Повторяет перемещение при изменении компоновки.</summary>
         private void ParentLayout(object sender, LayoutEventArgs e) { Synchronize(); }
         /// <summary>Применяет новую палитру без изменения выбора.</summary>
-        private void ThemeChanged(object sender, EventArgs e) { Invalidate(); }
+        private void ThemeChanged(object sender, EventArgs e)
+        {
+            if (unifiedLayout) Synchronize();
+            else Invalidate();
+        }
         /// <summary>Удаляет слой вместе с исходным списком.</summary>
         private void SourceDisposed(object sender, EventArgs e) { Dispose(); }
 
@@ -182,6 +193,7 @@ namespace time_schedule
         {
             if (disposing)
             {
+                if (unifiedLayout) combo.HandleCreated -= SourceChanged;
                 combo.LocationChanged -= SourceChanged;
                 combo.SizeChanged -= SourceChanged;
                 combo.VisibleChanged -= SourceChanged;
@@ -229,9 +241,12 @@ namespace time_schedule
         }
 
         /// <summary>Исходное WinForms-поле для общего оформителя.</summary>
+        [Browsable(false)]
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
         public ComboBox ComboBox { get { return combo; } }
 
         /// <summary>Варианты фильтра, используемые главным календарём.</summary>
+        [DesignerSerializationVisibility(DesignerSerializationVisibility.Content)]
         public ComboBox.ObjectCollection Items { get { return combo.Items; } }
 
         /// <summary>Совместимый с Designer режим отображения штатного поля.</summary>

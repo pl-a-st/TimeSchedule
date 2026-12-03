@@ -29,6 +29,8 @@ namespace time_schedule
         internal Color Accent { get; private set; }
         /// <summary>Цвет подсветки клавиатурного фокуса.</summary>
         internal Color Focus { get; private set; }
+        /// <summary>Цвет внутренней рамки фокуса кнопок.</summary>
+        internal Color ButtonFocus { get; private set; }
         /// <summary>Цвет линий сетки (проверяется на календаре отдельно).</summary>
         internal Color Grid { get; private set; }
 
@@ -50,6 +52,7 @@ namespace time_schedule
                     ButtonDisabled = Color.FromArgb(49, 56, 68),
                     Accent = Color.FromArgb(38, 102, 178),
                     Focus = Color.FromArgb(116, 182, 248),
+                    ButtonFocus = Color.FromArgb(126, 145, 171),
                     Grid = Color.FromArgb(88, 107, 132)
                 };
             return new ThemePalette
@@ -64,6 +67,7 @@ namespace time_schedule
                 ButtonDisabled = Color.FromArgb(235, 240, 247),
                 Accent = Color.FromArgb(178, 218, 252),
                 Focus = Color.FromArgb(88, 158, 231),
+                ButtonFocus = Color.FromArgb(96, 122, 155),
                 Grid = Color.FromArgb(159, 183, 213)
             };
         }

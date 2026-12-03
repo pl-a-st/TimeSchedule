@@ -9,7 +9,7 @@ namespace time_schedule
     /// Неблокирующая матовая индикация неопределённого прогресса с цветом активной темы.
     /// Показывается над действующим WinForms ProgressBar, не изменяя работу загрузки.
     /// </summary>
-    internal sealed class StyledMarqueeProgressIndicator : Control
+    public sealed class StyledMarqueeProgressIndicator : Control
     {
         /// <summary>Период сдвига ползунка в миллисекундах.</summary>
         private const int FrameInterval = 40;
@@ -23,7 +23,7 @@ namespace time_schedule
         private bool started;
 
         /// <summary>Создаёт буферизованный индикатор с единственным UI-таймером.</summary>
-        internal StyledMarqueeProgressIndicator()
+        public StyledMarqueeProgressIndicator()
         {
             SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
                 ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
