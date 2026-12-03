@@ -153,16 +153,20 @@ namespace time_schedule
             menu.DropDownItems.Add("Контролы", null, (sender, e) => ShowTestForm(() => new fmTestControls()));
             menu.DropDownItems.Add("Компоновка", null, (sender, e) => ShowTestForm(() => new fmTestLayout()));
             menu.DropDownItems.Add("Диалоги", null, (sender, e) => ShowTestForm(() => new fmTestDialog()));
+            menu.DropDownItems.Add("Моя испытательная форма", null, (sender, e) => ShowTestForm(() => new fmThemeAcceptance(), modeless: true));
             menuStrip1.Items.Add(menu);
         }
 
-        /// <summary>Открывает испытательную форму с владельцем и освобождает её после закрытия.</summary>
+        /// <summary>Открывает испытательную форму с владельцем; немодальный режим позволяет переключать тему из главного окна.</summary>
         /// <param name="createForm">Фабрика новой испытательной формы.</param>
-        private void ShowTestForm(Func<Form> createForm)
+        /// <param name="modeless">Открыть окно без блокировки главной формы.</param>
+        private void ShowTestForm(Func<Form> createForm, bool modeless = false)
         {
             try
             {
-                using (Form form = createForm()) form.ShowDialog(this);
+                if (modeless) ShowModelessTestForm(createForm);
+                else
+                    using (Form form = createForm()) form.ShowDialog(this);
             }
             catch (Exception ex) when (!(ex is OutOfMemoryException) &&
                 !(ex is ThreadAbortException) && !(ex is AccessViolationException))
@@ -170,6 +174,19 @@ namespace time_schedule
                 Trace.WriteLine("TimeSchedule test form failed: " + ex);
                 MessageBox.Show(this, "Не удалось открыть или выполнить испытательную форму.\n\n" + ex.Message,
                     "Испытательные формы", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        /// <summary>Передаёт управление жизненным циклом немодального окна WinForms, освобождая его при ошибке открытия.</summary>
+        /// <param name="createForm">Фабрика нового испытательного окна.</param>
+        private void ShowModelessTestForm(Func<Form> createForm)
+        {
+            Form form = createForm();
+            try { form.Show(this); }
+            catch
+            {
+                form.Dispose();
+                throw;
             }
         }
 #endif

@@ -68,7 +68,10 @@ namespace time_schedule
                 bool frameAlreadyRemoved = FormBorderStyle == FormBorderStyle.None;
                 FormBorderStyle = FormBorderStyle.None;
                 if (frameAlreadyRemoved && IsHandleCreated) UpdateStyles();
-                ClientSize = contentSize;
+                if (UseUnifiedInputLayout && WindowState == FormWindowState.Normal)
+                    Size = contentSize;
+                else
+                    ClientSize = contentSize;
                 ApplyWindowFrame();
             }
             finally { ResumeLayout(false); }
@@ -92,7 +95,7 @@ namespace time_schedule
         /// <summary>Включает пилотное оформление текстовых полей без изменения их родителя и размеров.</summary>
         internal virtual bool UseInPlaceTextInputFrames { get { return false; } }
 
-        /// <summary>Разрешает испытание общей компоновки полей до её переноса на рабочие окна.</summary>
+        /// <summary>Определяет использование единого пула; прежний режим сохраняется до переноса существующих окон.</summary>
         internal virtual bool UseUnifiedInputLayout { get { return false; } }
 
         /// <summary>Коллекция рабочих контролов независимо от размещения общего заголовка.</summary>
@@ -128,6 +131,11 @@ namespace time_schedule
             RefreshStandardControlTheme();
             if (AutoThemeStandardControls)
                 ObserveThemeContainers(this);
+#if DEBUG
+            if (UseUnifiedInputLayout && clientContent != null)
+                System.Diagnostics.Debug.WriteLine("TS-04 window shown: " + Name +
+                    "; actualClient=" + ClientSize + "; content=" + clientContent.Bounds);
+#endif
         }
 
         /// <summary>
@@ -178,15 +186,15 @@ namespace time_schedule
                 added is StyledTextScrollOverlay || added is StyledTitleBar) return;
             if (UseUnifiedInputLayout && IsHandleCreated)
             {
-                BeginInvoke(new MethodInvoker(() => ApplyTrialAddedControlTheme(added)));
+                BeginInvoke(new MethodInvoker(() => ApplyUnifiedAddedControlTheme(added)));
                 return;
             }
             ApplyAddedControlTheme(added);
         }
 
-        /// <summary>Сообщает о сбое испытательного оформления, не оставляя открытым частично оформленное окно.</summary>
-        /// <param name="added">Добавленный контрол испытательного окна.</param>
-        private void ApplyTrialAddedControlTheme(Control added)
+        /// <summary>Сообщает о сбое общего оформления, не оставляя открытым частично оформленное окно.</summary>
+        /// <param name="added">Добавленный контрол оформляемого окна.</param>
+        private void ApplyUnifiedAddedControlTheme(Control added)
         {
             try { ApplyAddedControlTheme(added); }
             catch (Exception ex) when (!(ex is OutOfMemoryException) &&
@@ -194,8 +202,8 @@ namespace time_schedule
             {
                 System.Diagnostics.Trace.WriteLine("TS-04 input layout: " + ex);
                 if (IsDisposed || Disposing) return;
-                MessageBox.Show(this, "Не удалось оформить добавленный контрол. Испытательное окно будет закрыто.\n\n" + ex.Message,
-                    "Испытательные формы", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show(this, "Не удалось оформить добавленный элемент. Окно будет закрыто.\n\n" + ex.Message,
+                    "Оформление окна", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Close();
             }
         }
@@ -317,15 +325,20 @@ namespace time_schedule
         protected void PlaceClientContentBelowTitleBar()
         {
             if (!ThemeApplication.IsStarted || clientContent != null || IsDisposed || Disposing) return;
+            bool preserveGeometry = UseUnifiedInputLayout && WindowState == FormWindowState.Normal;
+            Size originalClientSize = ClientSize;
+            Padding originalPadding = Padding;
+            Dictionary<Control, Rectangle> originalBounds = preserveGeometry ? CaptureClientControlBounds() : null;
             SuspendLayout();
             try
             {
                 EnsureWindowChrome();
-                Size originalClientSize = ClientSize;
+                if (!preserveGeometry) originalClientSize = ClientSize;
                 var content = new Panel
                 {
                     BackColor = ThemeManager.Palette.Window,
                     Bounds = new Rectangle(0, titleBar.Height, originalClientSize.Width, originalClientSize.Height),
+                    Padding = preserveGeometry ? originalPadding : Padding.Empty,
                     Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
                 };
                 content.SuspendLayout();
@@ -339,15 +352,19 @@ namespace time_schedule
                     {
                         Controls.Remove(control);
                         content.Controls.Add(control);
+                        if (originalBounds != null && control.Dock == DockStyle.None &&
+                            originalBounds.TryGetValue(control, out Rectangle bounds))
+                            control.Bounds = bounds;
                     }
-                    // Для главной формы с Canvas необходима фиксированная область содержимого:
-                    // DockStyle.Fill иногда перекрывает заголовок из-за порядка dock-layout.
-                    ClientSize = new Size(originalClientSize.Width, originalClientSize.Height + titleBar.Height);
+                    SetInitialWindowSize(originalClientSize, preserveGeometry);
                     Controls.Add(content);
                     clientContent = content;
-                    content.Bounds = new Rectangle(Padding.Left, titleBar.Bottom,
-                        Math.Max(0, ClientSize.Width - Padding.Horizontal),
-                        Math.Max(0, ClientSize.Height - titleBar.Bottom - Padding.Bottom));
+                    content.Bounds = preserveGeometry
+                        ? new Rectangle(Padding.Left, Padding.Top + titleBar.Height,
+                            originalClientSize.Width, originalClientSize.Height)
+                        : new Rectangle(Padding.Left, titleBar.Bottom,
+                            Math.Max(0, ClientSize.Width - Padding.Horizontal),
+                            Math.Max(0, ClientSize.Height - titleBar.Bottom - Padding.Bottom));
                     content.SendToBack();
                     titleBar.BringToFront();
                 }
@@ -362,6 +379,42 @@ namespace time_schedule
             {
                 ResumeLayout(true);
             }
+            if (preserveGeometry && clientContent != null)
+            {
+                ApplyWindowFrame();
+#if DEBUG
+                System.Diagnostics.Debug.WriteLine("TS-04 window geometry: " + Name +
+                    "; preThemeClient=" + originalClientSize + "; window=" + Size +
+                    "; actualClient=" + ClientSize + "; content=" + clientContent.Bounds);
+                foreach (KeyValuePair<Control, Rectangle> entry in originalBounds)
+                    System.Diagnostics.Debug.WriteLine("TS-04 window geometry: " + entry.Key.Name +
+                        "; before=" + entry.Value + "; after=" + entry.Key.Bounds);
+#endif
+            }
+        }
+
+        /// <summary>Сохраняет геометрию корневых элементов до отключения нативной рамки окна.</summary>
+        /// <returns>Исходные границы контролов в координатах клиентской области.</returns>
+        private Dictionary<Control, Rectangle> CaptureClientControlBounds()
+        {
+            var result = new Dictionary<Control, Rectangle>();
+            foreach (Control control in Controls)
+                if (!ReferenceEquals(control, titleBar)) result.Add(control, control.Bounds);
+            return result;
+        }
+
+        /// <summary>Устанавливает начальный размер окна с сохранением рабочей области новых форм.</summary>
+        /// <param name="contentSize">Клиентская область исходной формы до добавления заголовка.</param>
+        /// <param name="preserveGeometry">Сохранять размер рабочей области с учётом собственной рамки.</param>
+        /// <remarks>WM_NCCALCSIZE делает всю внешнюю область окна клиентской, поэтому Size не добавляет штатную рамку повторно.
+        /// Прежний расчёт сохранён для существующих форм до их индивидуальной миграции.</remarks>
+        private void SetInitialWindowSize(Size contentSize, bool preserveGeometry)
+        {
+            if (preserveGeometry)
+                Size = new Size(contentSize.Width + Padding.Horizontal,
+                    contentSize.Height + titleBar.Height + Padding.Vertical);
+            else
+                ClientSize = new Size(contentSize.Width, contentSize.Height + titleBar.Height);
         }
 
         /// <summary>Обновляет только фон размещения элементов при переключении темы.</summary>

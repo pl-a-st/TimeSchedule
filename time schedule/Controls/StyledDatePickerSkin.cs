@@ -106,6 +106,20 @@ namespace time_schedule
             Synchronize();
         }
 
+        /// <summary>Вычисляет границы видимого поля даты одинаково для исполнения и предварительного просмотра.</summary>
+        /// <param name="bounds">Границы нативного поля в координатах выбранного контейнера.</param>
+        /// <param name="height">Заданная визуальная высота в пикселях.</param>
+        /// <returns>Границы поверхности с сохранением вертикального центра исходного поля.</returns>
+        internal static Rectangle CalculateVisualBounds(Rectangle bounds, int height)
+        {
+            if (height > bounds.Height)
+            {
+                bounds.Y -= (height - bounds.Height) / 2;
+                bounds.Height = height;
+            }
+            return bounds;
+        }
+
         /// <summary>Синхронизирует рамку, редактор и тему с исходным контролом.</summary>
         private void Synchronize()
         {
@@ -113,12 +127,7 @@ namespace time_schedule
             synchronizing = true;
             try
             {
-                Rectangle bounds = picker.Bounds;
-                if (visualHeight > bounds.Height)
-                {
-                    bounds.Y -= (visualHeight - bounds.Height) / 2;
-                    bounds.Height = visualHeight;
-                }
+                Rectangle bounds = CalculateVisualBounds(picker.Bounds, visualHeight);
                 if (Bounds != bounds) Bounds = bounds;
                 if (Visible != picker.Visible) Visible = picker.Visible;
                 Enabled = picker.Enabled;

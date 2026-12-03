@@ -347,6 +347,9 @@ namespace time_schedule
                 {
                     datePickerSkins.Add(picker, new StyledDatePickerSkin(picker));
                     picker.Disposed += InputSkinDisposed;
+                    int visualHeight = ThemeControlAppearance.GetConfiguredDateHeight(picker);
+                    if (visualHeight > 0 && ThemeBasicControls.IsPilot(picker))
+                        SetDatePickerVisualHeight(picker, visualHeight);
                     continue;
                 }
                 var combo = field as ComboBox;

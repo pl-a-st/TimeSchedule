@@ -75,8 +75,7 @@ namespace time_schedule
         private static void ApplyButton(ButtonBase button, ThemePalette palette)
         {
             bool push = IsPushButton(button);
-            bool accent = button is StyledButton styled && styled.IsAccent ||
-                button is ButtonForShedule legacy && legacy.ThemeAccent;
+            bool accent = ThemeControlAppearance.IsAccentButton(button);
             button.UseVisualStyleBackColor = false;
             button.FlatStyle = FlatStyle.Flat;
             button.FlatAppearance.BorderSize = push ? 0 : 1;
@@ -217,8 +216,7 @@ namespace time_schedule
             bool hovered = button.Enabled && button.ClientRectangle.Contains(button.PointToClient(Cursor.Position));
             bool pressed = button.Enabled && (hovered && button.Capture && (Control.MouseButtons & MouseButtons.Left) != 0 ||
                 button.Focused && attached.TryGetValue(button, out VisualState state) && state.SpaceDown);
-            bool accent = button is StyledButton styled && styled.IsAccent ||
-                button is ButtonForShedule legacy && legacy.ThemeAccent;
+            bool accent = ThemeControlAppearance.IsAccentButton(button);
             bool selected = button is CheckBox check && check.CheckState != CheckState.Unchecked ||
                 button is RadioButton radio && radio.Checked;
             Color fill = !button.Enabled ? palette.ButtonDisabled : pressed ? palette.ButtonPressed :

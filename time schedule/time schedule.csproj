@@ -63,6 +63,7 @@
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Design" />
     <Reference Include="System.Security.Claims, Version=4.0.1.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a, processorArchitecture=MSIL">
       <HintPath>..\packages\System.Security.Claims.4.0.1\lib\net46\System.Security.Claims.dll</HintPath>
       <Private>True</Private>
@@ -82,6 +83,15 @@
     <Reference Include="System.Xml" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="Forms\fmThemeAcceptance.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\fmThemeAcceptance.Designer.cs">
+      <DependentUpon>fmThemeAcceptance.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Theme\ThemeControlAppearance.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Theme\ThemeManager.cs" />
     <Compile Include="Theme\ThemeWindowFrame.cs" />
     <Compile Include="Theme\ThemeVisuals.cs" />
@@ -146,6 +156,9 @@
     </Compile>
     <Compile Include="Forms\ThemedMessageBox.cs" />
     <Compile Include="Forms\StyledWindowForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\UnifiedWindowForm.cs">
       <SubType>Form</SubType>
     </Compile>
     <Compile Include="Controls\ButtonForShedule.cs">
@@ -310,6 +323,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\fmTestDialog.resx">
       <DependentUpon>fmTestDialog.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\fmThemeAcceptance.resx">
+      <DependentUpon>fmThemeAcceptance.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\FrmAddProject.resx">
       <DependentUpon>FrmAddProject.cs</DependentUpon>

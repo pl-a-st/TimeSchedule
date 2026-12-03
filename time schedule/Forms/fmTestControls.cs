@@ -5,11 +5,8 @@ using System.Linq;
 namespace time_schedule
 {
     /// <summary>Проверяет стандартные и существующие специализированные контролы без рабочих данных.</summary>
-    public partial class fmTestControls : StyledWindowForm
+    public partial class fmTestControls : UnifiedWindowForm
     {
-        /// <summary>Испытывает общий механизм компоновки до его распространения на рабочие окна.</summary>
-        internal override bool UseUnifiedInputLayout { get { return true; } }
-
         /// <summary>Создаёт образцы контролов из редактируемого Designer.</summary>
         public fmTestControls()
         {

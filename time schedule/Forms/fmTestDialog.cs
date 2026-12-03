@@ -4,11 +4,8 @@ using System.Windows.Forms;
 namespace time_schedule
 {
     /// <summary>Проверяет штатную модальность, управление окнами и общий диалог сообщений.</summary>
-    public partial class fmTestDialog : StyledWindowForm
+    public partial class fmTestDialog : UnifiedWindowForm
     {
-        /// <summary>Испытывает общий механизм компоновки до его распространения на рабочие окна.</summary>
-        internal override bool UseUnifiedInputLayout { get { return true; } }
-
         /// <summary>Создаёт диалог со стандартными свойствами AcceptButton и CancelButton.</summary>
         public fmTestDialog() { InitializeComponent(); }
 

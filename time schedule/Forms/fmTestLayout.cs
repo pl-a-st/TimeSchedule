@@ -6,11 +6,8 @@ using System.Windows.Forms;
 namespace time_schedule
 {
     /// <summary>Проверяет стандартные контейнеры и динамический жизненный цикл поля на общей теме.</summary>
-    public partial class fmTestLayout : StyledWindowForm
+    public partial class fmTestLayout : UnifiedWindowForm
     {
-        /// <summary>Испытывает общий механизм компоновки до его распространения на рабочие окна.</summary>
-        internal override bool UseUnifiedInputLayout { get { return true; } }
-
         /// <summary>Образец поля, создаваемого после показа окна.</summary>
         private TextBox dynamicInput;
 
