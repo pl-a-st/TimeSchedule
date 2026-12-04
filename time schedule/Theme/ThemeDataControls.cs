@@ -169,11 +169,27 @@ namespace time_schedule
             Color background = !tree.Enabled ? palette.ButtonDisabled : selected ? palette.ButtonHover :
                 e.Node.BackColor.IsEmpty ? palette.Surface : e.Node.BackColor;
             Color foreground = !tree.Enabled ? palette.MutedText : selected || e.Node.ForeColor.IsEmpty ? palette.Text : e.Node.ForeColor;
-            using (var brush = new SolidBrush(background)) e.Graphics.FillRectangle(brush, e.Bounds);
-            TextRenderer.DrawText(e.Graphics, e.Node.Text, e.Node.NodeFont ?? tree.Font, e.Bounds, foreground,
-                TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter);
+            Rectangle bounds = e.Bounds;
+
+            if (tree.CheckBoxes)
+                bounds.X = Math.Max(bounds.X, e.Node.Bounds.X);
+
+            using (var brush = new SolidBrush(background))
+                e.Graphics.FillRectangle(brush, bounds);
+
+            TextFormatFlags flags = TextFormatFlags.NoPrefix |
+                TextFormatFlags.SingleLine |
+                TextFormatFlags.VerticalCenter;
+
+            if (!tree.CheckBoxes)
+                flags |= TextFormatFlags.NoPadding;
+
+            TextRenderer.DrawText(e.Graphics, e.Node.Text,
+                e.Node.NodeFont ?? tree.Font, bounds, foreground, flags);
+
             if (tree.Focused && (e.State & TreeNodeStates.Focused) != 0)
-                ThemeBasicControls.DrawFocus(e.Graphics, Rectangle.Inflate(e.Bounds, -1, -1), 0, palette.Focus);
+                ThemeBasicControls.DrawFocus(e.Graphics,
+                    Rectangle.Inflate(bounds, -1, -1), 0, palette.Focus);
         }
         /// <summary>Ограничивает текущий адаптер обычным Details без иконок, групп и виртуальной разметки.</summary>
         /// <param name="view">Исходный список.</param>

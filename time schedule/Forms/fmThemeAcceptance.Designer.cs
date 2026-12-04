@@ -97,7 +97,7 @@
             // 
             // dateTimePicker1
             // 
-            this.themeControlAppearance1.SetDatePickerVisualHeight(this.dateTimePicker1, 45);
+            this.themeControlAppearance1.SetDatePickerVisualHeight(this.dateTimePicker1, 35);
             this.dateTimePicker1.Location = new System.Drawing.Point(7, 73);
             this.dateTimePicker1.Name = "dateTimePicker1";
             this.dateTimePicker1.Size = new System.Drawing.Size(404, 20);

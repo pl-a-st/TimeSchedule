@@ -10,12 +10,11 @@ using System.Windows.Forms;
 
 namespace time_schedule.Forms {
 
-    public partial class fmChangeList : StyledWindowForm {
+    public partial class fmChangeList : UnifiedWindowForm {
 
-        /// <summary>Не позволяет уменьшить окно до пересечения списка и управляющих кнопок.</summary>
+        /// <summary>Инициализирует диалог изменения списка.</summary>
         public fmChangeList() {
             InitializeComponent();
-            MinimumSize = new Size(ClientSize.Width, ClientSize.Height + WindowChromeHeight);
         }
 
         /// <summary>Панель формы, отслеживаемая только при выборе резервной копии.</summary>

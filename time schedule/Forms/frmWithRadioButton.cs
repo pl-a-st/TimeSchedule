@@ -15,7 +15,7 @@ namespace time_schedule
         Ok,
         Cancel
     }
-    public partial class frmWithRadioButton : StyledWindowForm
+    public partial class frmWithRadioButton : UnifiedWindowForm
     {
         public WasClickInfrmWithRadioButton WasClickInfrmWithRadioButton
         {

@@ -36,9 +36,10 @@
             // 
             // tBxNameProject
             // 
-            this.tBxNameProject.Location = new System.Drawing.Point(14, 30);
+            this.tBxNameProject.AutoSize = false;
+            this.tBxNameProject.Location = new System.Drawing.Point(12, 28);
             this.tBxNameProject.Name = "tBxNameProject";
-            this.tBxNameProject.Size = new System.Drawing.Size(278, 20);
+            this.tBxNameProject.Size = new System.Drawing.Size(282, 24);
             this.tBxNameProject.TabIndex = 0;
             // 
             // btnChosePath

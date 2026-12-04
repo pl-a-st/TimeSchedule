@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace time_schedule
 {
-    public partial class fmSelectTask : StyledWindowForm
+    public partial class fmSelectTask : UnifiedWindowForm
     {
         /// <summary>Устанавливает порядок Tab и клавиши Enter/Esc для выбора задачи и отмены.</summary>
         public fmSelectTask()
@@ -23,9 +23,6 @@ namespace time_schedule
             AcceptButton = btnSelectTask;
             CancelButton = bTnCacel;
         }
-
-        /// <summary>Включает пилот общего оформления TextBox без переноса в декоративный контейнер.</summary>
-        internal override bool UseInPlaceTextInputFrames { get { return true; } }
 
         private void btnSelectTask_Click(object sender, EventArgs e)
         {

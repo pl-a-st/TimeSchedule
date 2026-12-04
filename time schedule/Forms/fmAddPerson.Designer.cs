@@ -35,14 +35,15 @@
             // 
             // personName
             // 
-            this.personName.Location = new System.Drawing.Point(12, 40);
+            this.personName.AutoSize = false;
+            this.personName.Location = new System.Drawing.Point(10, 38);
             this.personName.Name = "personName";
-            this.personName.Size = new System.Drawing.Size(229, 20);
+            this.personName.Size = new System.Drawing.Size(233, 24);
             this.personName.TabIndex = 0;
             // 
             // btnAddPerson
             // 
-            this.btnAddPerson.Location = new System.Drawing.Point(247, 37);
+            this.btnAddPerson.Location = new System.Drawing.Point(247, 38);
             this.btnAddPerson.Name = "btnAddPerson";
             this.btnAddPerson.Size = new System.Drawing.Size(75, 23);
             this.btnAddPerson.TabIndex = 1;
@@ -53,7 +54,7 @@
             // label1
             // 
             this.label1.AutoSize = true;
-            this.label1.Location = new System.Drawing.Point(15, 21);
+            this.label1.Location = new System.Drawing.Point(10, 19);
             this.label1.Name = "label1";
             this.label1.Size = new System.Drawing.Size(74, 13);
             this.label1.TabIndex = 2;
@@ -63,7 +64,7 @@
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            this.ClientSize = new System.Drawing.Size(334, 72);
+            this.ClientSize = new System.Drawing.Size(334, 74);
             this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
             this.Controls.Add(this.label1);

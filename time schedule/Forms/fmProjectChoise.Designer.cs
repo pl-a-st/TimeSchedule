@@ -38,16 +38,16 @@
             this.lBxProject.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.lBxProject.Location = new System.Drawing.Point(12, 12);
             this.lBxProject.Name = "lBxProject";
-            this.lBxProject.Size = new System.Drawing.Size(361, 134);
+            this.lBxProject.Size = new System.Drawing.Size(351, 134);
             this.lBxProject.TabIndex = 0;
             this.lBxProject.SelectedIndexChanged += new System.EventHandler(this.lBxProject_SelectedIndexChanged);
             // 
             // btnSelect
             // 
             this.btnSelect.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnSelect.Location = new System.Drawing.Point(379, 12);
+            this.btnSelect.Location = new System.Drawing.Point(370, 12);
             this.btnSelect.Name = "btnSelect";
-            this.btnSelect.Size = new System.Drawing.Size(75, 23);
+            this.btnSelect.Size = new System.Drawing.Size(92, 23);
             this.btnSelect.TabIndex = 1;
             this.btnSelect.Text = "Выбрать";
             this.btnSelect.UseVisualStyleBackColor = true;
@@ -56,16 +56,18 @@
             // tBxAddress
             // 
             this.tBxAddress.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            this.tBxAddress.Location = new System.Drawing.Point(12, 174);
+            this.tBxAddress.AutoSize = false;
+            this.tBxAddress.Location = new System.Drawing.Point(12, 177);
             this.tBxAddress.Name = "tBxAddress";
             this.tBxAddress.ReadOnly = true;
-            this.tBxAddress.Size = new System.Drawing.Size(442, 20);
+            this.tBxAddress.Size = new System.Drawing.Size(450, 24);
             this.tBxAddress.TabIndex = 2;
             // 
             // label1
             // 
             this.label1.AutoSize = true;
-            this.label1.Location = new System.Drawing.Point(12, 158);
+            this.label1.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
+            this.label1.Location = new System.Drawing.Point(12, 159);
             this.label1.Name = "label1";
             this.label1.Size = new System.Drawing.Size(126, 13);
             this.label1.TabIndex = 3;
@@ -73,10 +75,10 @@
             // 
             // Cancel
             // 
-            this.Cancel.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.Cancel.Location = new System.Drawing.Point(379, 123);
+            this.Cancel.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Right;
+            this.Cancel.Location = new System.Drawing.Point(370, 123);
             this.Cancel.Name = "Cancel";
-            this.Cancel.Size = new System.Drawing.Size(75, 23);
+            this.Cancel.Size = new System.Drawing.Size(92, 23);
             this.Cancel.TabIndex = 4;
             this.Cancel.Text = "Отмена";
             this.Cancel.UseVisualStyleBackColor = true;
@@ -85,9 +87,9 @@
             // btnDelete
             // 
             this.btnDelete.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnDelete.Location = new System.Drawing.Point(379, 70);
+            this.btnDelete.Location = new System.Drawing.Point(370, 72);
             this.btnDelete.Name = "btnDelete";
-            this.btnDelete.Size = new System.Drawing.Size(75, 23);
+            this.btnDelete.Size = new System.Drawing.Size(92, 23);
             this.btnDelete.TabIndex = 5;
             this.btnDelete.Text = "Удалить";
             this.btnDelete.UseVisualStyleBackColor = true;
@@ -96,9 +98,9 @@
             // btnAdd
             // 
             this.btnAdd.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnAdd.Location = new System.Drawing.Point(379, 41);
+            this.btnAdd.Location = new System.Drawing.Point(370, 42);
             this.btnAdd.Name = "btnAdd";
-            this.btnAdd.Size = new System.Drawing.Size(75, 23);
+            this.btnAdd.Size = new System.Drawing.Size(92, 23);
             this.btnAdd.TabIndex = 6;
             this.btnAdd.Text = "Добавить";
             this.btnAdd.UseVisualStyleBackColor = true;

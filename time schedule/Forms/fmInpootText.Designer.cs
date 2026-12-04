@@ -30,8 +30,8 @@
         {
             this.label1 = new System.Windows.Forms.Label();
             this.tbxInpootText = new System.Windows.Forms.TextBox();
-            this.btnYes = new ButtonForShedule();
-            this.btnCancel = new ButtonForShedule();
+            this.btnYes = new time_schedule.ButtonForShedule();
+            this.btnCancel = new time_schedule.ButtonForShedule();
             this.SuspendLayout();
             // 
             // label1
@@ -39,22 +39,22 @@
             this.label1.AutoSize = true;
             this.label1.Location = new System.Drawing.Point(12, 18);
             this.label1.Name = "label1";
-            this.label1.Size = new System.Drawing.Size(35, 13);
+            this.label1.Size = new System.Drawing.Size(80, 13);
             this.label1.TabIndex = 0;
             this.label1.Text = "Введите текст";
             // 
             // tbxInpootText
             // 
-            this.tbxInpootText.Location = new System.Drawing.Point(12, 34);
+            this.tbxInpootText.Location = new System.Drawing.Point(10, 32);
             this.tbxInpootText.Name = "tbxInpootText";
-            this.tbxInpootText.Size = new System.Drawing.Size(214, 20);
+            this.tbxInpootText.Size = new System.Drawing.Size(218, 24);
             this.tbxInpootText.TabIndex = 1;
             // 
             // btnYes
             // 
-            this.btnYes.Location = new System.Drawing.Point(12, 60);
+            this.btnYes.Location = new System.Drawing.Point(10, 60);
             this.btnYes.Name = "btnYes";
-            this.btnYes.Size = new System.Drawing.Size(96, 25);
+            this.btnYes.Size = new System.Drawing.Size(98, 25);
             this.btnYes.TabIndex = 2;
             this.btnYes.Text = "ОК";
             this.btnYes.UseVisualStyleBackColor = true;
@@ -64,7 +64,7 @@
             // 
             this.btnCancel.Location = new System.Drawing.Point(126, 60);
             this.btnCancel.Name = "btnCancel";
-            this.btnCancel.Size = new System.Drawing.Size(100, 25);
+            this.btnCancel.Size = new System.Drawing.Size(102, 25);
             this.btnCancel.TabIndex = 3;
             this.btnCancel.Text = "Отмена";
             this.btnCancel.UseVisualStyleBackColor = true;
@@ -75,14 +75,14 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(244, 101);
-            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
             this.Controls.Add(this.btnCancel);
             this.Controls.Add(this.btnYes);
             this.Controls.Add(this.tbxInpootText);
             this.Controls.Add(this.label1);
-            this.ShowIcon = false;
+            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
+            this.MaximizeBox = false;
             this.Name = "fmInpootText";
+            this.ShowIcon = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.Text = "Ввод текста";
             this.Load += new System.EventHandler(this.fmInpootText_Load);
@@ -95,7 +95,7 @@
 
         private System.Windows.Forms.Label label1;
         private System.Windows.Forms.TextBox tbxInpootText;
-        private System.Windows.Forms.Button btnYes;
-        private System.Windows.Forms.Button btnCancel;
+        private ButtonForShedule btnYes;
+        private ButtonForShedule btnCancel;
     }
 }

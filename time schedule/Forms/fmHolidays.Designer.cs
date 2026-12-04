@@ -84,9 +84,10 @@
             // 
             // tXBListDays
             // 
-            this.tXBListDays.Location = new System.Drawing.Point(6, 38);
+            this.tXBListDays.AutoSize = false;
+            this.tXBListDays.Location = new System.Drawing.Point(4, 36);
             this.tXBListDays.Name = "tXBListDays";
-            this.tXBListDays.Size = new System.Drawing.Size(354, 20);
+            this.tXBListDays.Size = new System.Drawing.Size(358, 24);
             this.tXBListDays.TabIndex = 4;
             // 
             // btnSetIntervalDays

@@ -26,7 +26,7 @@ namespace time_schedule
         Need,
         Nedlessly
     }
-    public partial class fmTasks : StyledWindowForm
+    public partial class fmTasks : UnifiedWindowForm
     {
         private Form1 Form1Delegat;
         public fmTasks(Form1 form1Delegat)
@@ -35,123 +35,6 @@ namespace time_schedule
             InitializeComponent();
 
         }
-        /// <summary>Выравнивает поля и кнопки после создания области содержимого собственного заголовка.</summary>
-        protected override void OnLoad(EventArgs e)
-        {
-            base.OnLoad(e);
-            if (lBxTasks.Parent != null)
-                lBxTasks.Parent.SizeChanged += TaskContentSizeChanged;
-            ArrangeTaskControls();
-        }
-
-        /// <summary>Пересчитывает расположение элементов после изменения рабочей области.</summary>
-        private void TaskContentSizeChanged(object sender, EventArgs e)
-        {
-            if (!IsDisposed && !Disposing) ArrangeTaskControls();
-        }
-
-        /// <summary>Выравнивает рамку поиска после подключения тематических оболочек полей.</summary>
-        protected override void OnShown(EventArgs e)
-        {
-            base.OnShown(e);
-            ArrangeTaskControls();
-        }
-
-        /// <summary>Снимает подписку на компоновку после закрытия формы.</summary>
-        protected override void OnFormClosed(FormClosedEventArgs e)
-        {
-            if (lBxTasks != null && lBxTasks.Parent != null)
-                lBxTasks.Parent.SizeChanged -= TaskContentSizeChanged;
-            base.OnFormClosed(e);
-        }
-
-        /// <summary>
-        /// Сохраняет одинаковые боковые отступы и промежутки, не меняя логику фильтров
-        /// и число видимых строк списка задач.
-        /// </summary>
-        private void ArrangeTaskControls()
-        {
-            Control content = lBxTasks.Parent;
-            if (content == null) return;
-            int margin = lBxTasks.Left;
-            int gap = Math.Max(6, margin * 2 / 3);
-            int buttonWidth = btnNewTask.Width;
-            int columnLeft = content.ClientSize.Width - margin - buttonWidth;
-            int leftAreaRight = columnLeft - gap;
-            if (leftAreaRight - lBxTasks.Left < 320) return;
-
-            Button[] actions =
-            {
-                btnNewTask, btnChangeTask, btnGoToDateStartTask, btnDeleteTask,
-                btnChangeToSelectTasks, butOpenTaskInExcell,
-                butAddProjectToSelectTasks, butDeleteTaskInlBx
-            };
-            foreach (Button button in actions)
-            {
-                button.Left = columnLeft;
-                button.Width = buttonWidth;
-            }
-            chkMultySelectTask.Left = columnLeft + 2;
-            chkMultySelectTask.Width = buttonWidth - 2;
-
-            groupBox3.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            groupBox4.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            int contentLeft = groupBox4.Left;
-            int contentWidth = leftAreaRight - contentLeft;
-            groupBox3.Left = contentLeft;
-            groupBox3.Width = contentWidth;
-            groupBox4.Width = contentWidth;
-            lBxTasks.Left = contentLeft;
-            lBxTasks.Width = contentWidth;
-            Control statusField = ThemeControlStyler.GetVisualControl(tBxStatus);
-            Control finishField = ThemeControlStyler.GetVisualControl(tBxDateFinish);
-            statusField.Width = leftAreaRight - statusField.Left;
-            finishField.Width = leftAreaRight - finishField.Left;
-
-            ArrangeTaskFilterGroups(margin, gap);
-            ArrangeTaskSearch(margin, gap);
-
-            butOpenTaskInExcell.Text = "Открыть в Excel\nвсе задачи списка";
-            butAddProjectToSelectTasks.Text = "Добавить проекты\nвсем задачам списка";
-            btnChangeToSelectTasks.Text = "Изменить все\nзадачи списка";
-            butDeleteTaskInlBx.Text = "Удалить все\nзадачи списка";
-        }
-
-        /// <summary>Согласует ширины вложенных фильтров и интервалы между их полями.</summary>
-        private void ArrangeTaskFilterGroups(int margin, int gap)
-        {
-            groupBox1.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            groupBox2.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            groupBox1.Width = groupBox4.ClientSize.Width - groupBox1.Left - margin;
-            groupBox2.Width = groupBox4.ClientSize.Width - groupBox2.Left - margin;
-            int innerMargin = Math.Max(8, margin - 2);
-            dTPFilterDateStart.Left = innerMargin;
-            dTPFilterDateFinish.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            dTPFilterDateFinish.Left = groupBox1.ClientSize.Width - innerMargin - dTPFilterDateFinish.Width;
-            btnFilter.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-            btnFilter.Left = groupBox2.ClientSize.Width - innerMargin - btnFilter.Width;
-            Control statusFilter = ThemeControlStyler.GetVisualControl(tBxStatusesFilter);
-            statusFilter.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            statusFilter.Left = innerMargin;
-            statusFilter.Width = Math.Max(1, btnFilter.Left - gap - statusFilter.Left);
-        }
-
-        /// <summary>Выравнивает визуальную оболочку поиска по списку, не меняя родителя TextBox.</summary>
-        private void ArrangeTaskSearch(int margin, int gap)
-        {
-            Control search = ThemeControlStyler.GetVisualControl(tBxTargetTask);
-            if (search == null || search.Parent != lBxTasks.Parent) return;
-
-            int listBottom = lBxTasks.Bottom;
-            int searchTop = label1.Bottom + Math.Max(6, margin / 2);
-            search.SetBounds(groupBox4.Left, searchTop, groupBox4.Width, search.Height);
-            int listTop = search.Bottom + Math.Max(8, gap);
-            if (listBottom - listTop >= 80)
-                lBxTasks.SetBounds(lBxTasks.Left, listTop, lBxTasks.Width, listBottom - listTop);
-
-            search.BringToFront();
-        }
-
         public TaskLoadFor FmTasksStatusLoad
         {
             get;

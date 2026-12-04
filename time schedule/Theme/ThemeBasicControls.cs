@@ -177,10 +177,10 @@ namespace time_schedule
             return button.Image == null && button.ImageList == null && button.BackgroundImage == null &&
                 !button.UseCompatibleTextRendering && button.RightToLeft != RightToLeft.Yes &&
                 !button.AutoEllipsis && (!button.UseMnemonic || !button.Text.Contains("&")) &&
-                !button.Text.Contains("\n") && button.Padding == Padding.Empty;
+                button.Padding == Padding.Empty;
         }
 
-        /// <summary>Проверяет простой однострочный переключатель; сложные варианты сохраняют штатный рендерер WinForms.</summary>
+        /// <summary>Проверяет простой переключатель; сложные варианты сохраняют штатный рендерер WinForms.</summary>
         /// <param name="button">Проверяемый переключатель.</param>
         private static bool IsSimpleChoice(ButtonBase button)
         {
@@ -233,8 +233,8 @@ namespace time_schedule
             try
             {
                 StyledButton.DrawBackground(graphics, bounds, ParentBackground(button, palette), fill, radius);
-                TextRenderer.DrawText(graphics, button.Text, button.Font, bounds,
-                    button.Enabled ? palette.Text : palette.MutedText, TextFlags(button.TextAlign));
+                DrawButtonText(graphics, button.Text, button.Font, bounds,
+                    button.Enabled ? palette.Text : palette.MutedText, button.TextAlign);
                 if (button.Enabled && button.Focused && bounds.Width > 7 && bounds.Height > 7)
                 {
                     int inset = Math.Min(4, Math.Min(bounds.Width, bounds.Height) / 4);
@@ -270,7 +270,7 @@ namespace time_schedule
             int textLeft = glyph.Right + Math.Max(3, (int)Math.Round(5 * graphics.DpiX / 96f));
             Rectangle caption = new Rectangle(textLeft, 0, Math.Max(0, bounds.Width - textLeft), bounds.Height);
             if (caption.Width > 0)
-                TextRenderer.DrawText(graphics, button.Text, button.Font, caption, ink, TextFlags(ContentAlignment.MiddleLeft));
+                DrawButtonText(graphics, button.Text, button.Font, caption, ink, ContentAlignment.MiddleLeft);
             if (button.Focused && caption.Width > 2)
                 DrawFocus(graphics, Rectangle.Inflate(glyph, 2, 2), button is RadioButton ? 4 : 2, palette.Focus);
         }
@@ -362,6 +362,33 @@ namespace time_schedule
         {
             using (var brush = new SolidBrush(label.BackColor)) graphics.FillRectangle(brush, label.ClientRectangle);
             TextRenderer.DrawText(graphics, label.Text, label.Font, label.ClientRectangle, palette.MutedText, TextFlags(label.TextAlign));
+        }
+
+        /// <summary>Рисует однострочную или многострочную подпись, сохраняя заданное выравнивание.</summary>
+        /// <param name="graphics">Контекст отрисовки.</param>
+        /// <param name="caption">Текст кнопки или переключателя.</param>
+        /// <param name="font">Шрифт подписи.</param>
+        /// <param name="bounds">Доступная область текста.</param>
+        /// <param name="color">Цвет текущего состояния.</param>
+        /// <param name="alignment">Выравнивание подписи.</param>
+        private static void DrawButtonText(Graphics graphics, string caption, Font font,
+            Rectangle bounds, Color color, ContentAlignment alignment)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0) return;
+            TextFormatFlags flags = TextFlags(alignment);
+            if (caption.IndexOf('\n') >= 0)
+            {
+                bool centered = (flags & TextFormatFlags.VerticalCenter) != 0;
+                bool bottom = (flags & TextFormatFlags.Bottom) != 0;
+                flags &= ~(TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.Bottom);
+                flags |= TextFormatFlags.WordBreak;
+                int height = Math.Min(bounds.Height, TextRenderer.MeasureText(graphics, caption, font,
+                    new Size(bounds.Width, int.MaxValue), flags).Height);
+                if (centered) bounds.Y += (bounds.Height - height) / 2;
+                else if (bottom) bounds.Y += bounds.Height - height;
+                bounds.Height = height;
+            }
+            TextRenderer.DrawText(graphics, caption, font, bounds, color, flags);
         }
 
         /// <summary>Сохраняет заданное разработчиком выравнивание однострочного текста.</summary>

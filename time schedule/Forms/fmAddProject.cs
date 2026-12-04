@@ -15,7 +15,7 @@ namespace time_schedule
         yes,
         no
     }
-    public partial class fmAddProject : StyledWindowForm
+    public partial class fmAddProject : UnifiedWindowForm
     {
         /// <summary>Подключает клавишу Esc к штатному действию отмены выбора проекта.</summary>
         public fmAddProject()

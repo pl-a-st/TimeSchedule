@@ -71,7 +71,7 @@
             // btnChangeTask
             // 
             this.btnChangeTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnChangeTask.Location = new System.Drawing.Point(481, 54);
+            this.btnChangeTask.Location = new System.Drawing.Point(485, 54);
             this.btnChangeTask.Name = "btnChangeTask";
             this.btnChangeTask.Size = new System.Drawing.Size(122, 29);
             this.btnChangeTask.TabIndex = 7;
@@ -82,9 +82,9 @@
             // btnDeleteTask
             // 
             this.btnDeleteTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnDeleteTask.Location = new System.Drawing.Point(480, 169);
+            this.btnDeleteTask.Location = new System.Drawing.Point(485, 169);
             this.btnDeleteTask.Name = "btnDeleteTask";
-            this.btnDeleteTask.Size = new System.Drawing.Size(121, 29);
+            this.btnDeleteTask.Size = new System.Drawing.Size(122, 29);
             this.btnDeleteTask.TabIndex = 6;
             this.btnDeleteTask.Text = "Удалить задачу";
             this.btnDeleteTask.UseVisualStyleBackColor = true;
@@ -93,7 +93,7 @@
             // btnNewTask
             // 
             this.btnNewTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnNewTask.Location = new System.Drawing.Point(481, 19);
+            this.btnNewTask.Location = new System.Drawing.Point(485, 19);
             this.btnNewTask.Name = "btnNewTask";
             this.btnNewTask.Size = new System.Drawing.Size(122, 29);
             this.btnNewTask.TabIndex = 5;
@@ -105,9 +105,9 @@
             // 
             this.lBxTasks.FormattingEnabled = true;
             this.lBxTasks.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            this.lBxTasks.Location = new System.Drawing.Point(12, 246);
+            this.lBxTasks.Location = new System.Drawing.Point(13, 255);
             this.lBxTasks.Name = "lBxTasks";
-            this.lBxTasks.Size = new System.Drawing.Size(462, 342);
+            this.lBxTasks.Size = new System.Drawing.Size(464, 333);
             this.lBxTasks.TabIndex = 4;
             this.lBxTasks.SelectedIndexChanged += new System.EventHandler(this.lBxTasks_SelectedIndexChanged);
             // 
@@ -115,9 +115,10 @@
             // 
             this.tBxTargetTask.ImeMode = System.Windows.Forms.ImeMode.NoControl;
             this.tBxTargetTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            this.tBxTargetTask.Location = new System.Drawing.Point(12, 217);
+            this.tBxTargetTask.AutoSize = false;
+            this.tBxTargetTask.Location = new System.Drawing.Point(13, 223);
             this.tBxTargetTask.Name = "tBxTargetTask";
-            this.tBxTargetTask.Size = new System.Drawing.Size(462, 20);
+            this.tBxTargetTask.Size = new System.Drawing.Size(464, 24);
             this.tBxTargetTask.TabIndex = 8;
             this.tBxTargetTask.TextChanged += new System.EventHandler(this.textBox1_TextChanged);
             // 
@@ -133,7 +134,7 @@
             // btnGoToDateStartTask
             // 
             this.btnGoToDateStartTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnGoToDateStartTask.Location = new System.Drawing.Point(482, 89);
+            this.btnGoToDateStartTask.Location = new System.Drawing.Point(485, 89);
             this.btnGoToDateStartTask.Name = "btnGoToDateStartTask";
             this.btnGoToDateStartTask.Size = new System.Drawing.Size(122, 28);
             this.btnGoToDateStartTask.TabIndex = 10;
@@ -144,7 +145,7 @@
             // dTPFilterDateStart
             // 
             this.dTPFilterDateStart.Enabled = false;
-            this.dTPFilterDateStart.Location = new System.Drawing.Point(6, 19);
+            this.dTPFilterDateStart.Location = new System.Drawing.Point(10, 19);
             this.dTPFilterDateStart.Name = "dTPFilterDateStart";
             this.dTPFilterDateStart.Size = new System.Drawing.Size(171, 20);
             this.dTPFilterDateStart.TabIndex = 11;
@@ -154,9 +155,10 @@
             // 
             this.groupBox1.Controls.Add(this.dTPFilterDateFinish);
             this.groupBox1.Controls.Add(this.dTPFilterDateStart);
+            this.groupBox1.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.groupBox1.Location = new System.Drawing.Point(32, 19);
             this.groupBox1.Name = "groupBox1";
-            this.groupBox1.Size = new System.Drawing.Size(409, 53);
+            this.groupBox1.Size = new System.Drawing.Size(420, 53);
             this.groupBox1.TabIndex = 12;
             this.groupBox1.TabStop = false;
             this.groupBox1.Text = "По датам";
@@ -164,7 +166,8 @@
             // dTPFilterDateFinish
             // 
             this.dTPFilterDateFinish.Enabled = false;
-            this.dTPFilterDateFinish.Location = new System.Drawing.Point(221, 18);
+            this.dTPFilterDateFinish.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+            this.dTPFilterDateFinish.Location = new System.Drawing.Point(228, 18);
             this.dTPFilterDateFinish.Name = "dTPFilterDateFinish";
             this.dTPFilterDateFinish.Size = new System.Drawing.Size(182, 20);
             this.dTPFilterDateFinish.TabIndex = 11;
@@ -183,10 +186,11 @@
             // tBxPerson
             // 
             this.tBxPerson.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-            this.tBxPerson.Location = new System.Drawing.Point(13, 617);
+            this.tBxPerson.AutoSize = false;
+            this.tBxPerson.Location = new System.Drawing.Point(11, 615);
             this.tBxPerson.Name = "tBxPerson";
             this.tBxPerson.ReadOnly = true;
-            this.tBxPerson.Size = new System.Drawing.Size(186, 20);
+            this.tBxPerson.Size = new System.Drawing.Size(190, 24);
             this.tBxPerson.TabIndex = 13;
             // 
             // label2
@@ -222,10 +226,11 @@
             // tBxStatus
             // 
             this.tBxStatus.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            this.tBxStatus.Location = new System.Drawing.Point(268, 617);
+            this.tBxStatus.AutoSize = false;
+            this.tBxStatus.Location = new System.Drawing.Point(266, 615);
             this.tBxStatus.Name = "tBxStatus";
             this.tBxStatus.ReadOnly = true;
-            this.tBxStatus.Size = new System.Drawing.Size(205, 20);
+            this.tBxStatus.Size = new System.Drawing.Size(211, 24);
             this.tBxStatus.TabIndex = 13;
             // 
             // label5
@@ -241,29 +246,31 @@
             // tBxDateStart
             // 
             this.tBxDateStart.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left;
-            this.tBxDateStart.Location = new System.Drawing.Point(13, 662);
+            this.tBxDateStart.AutoSize = false;
+            this.tBxDateStart.Location = new System.Drawing.Point(11, 660);
             this.tBxDateStart.Name = "tBxDateStart";
             this.tBxDateStart.ReadOnly = true;
-            this.tBxDateStart.Size = new System.Drawing.Size(186, 20);
+            this.tBxDateStart.Size = new System.Drawing.Size(190, 24);
             this.tBxDateStart.TabIndex = 18;
             // 
             // tBxDateFinish
             // 
             this.tBxDateFinish.Anchor = System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
-            this.tBxDateFinish.Location = new System.Drawing.Point(268, 662);
+            this.tBxDateFinish.AutoSize = false;
+            this.tBxDateFinish.Location = new System.Drawing.Point(266, 660);
             this.tBxDateFinish.Name = "tBxDateFinish";
             this.tBxDateFinish.ReadOnly = true;
-            this.tBxDateFinish.Size = new System.Drawing.Size(204, 20);
+            this.tBxDateFinish.Size = new System.Drawing.Size(211, 24);
             this.tBxDateFinish.TabIndex = 18;
             // 
             // butOpenTaskInExcell
             // 
             this.butOpenTaskInExcell.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.butOpenTaskInExcell.Location = new System.Drawing.Point(480, 343);
+            this.butOpenTaskInExcell.Location = new System.Drawing.Point(485, 343);
             this.butOpenTaskInExcell.Name = "butOpenTaskInExcell";
-            this.butOpenTaskInExcell.Size = new System.Drawing.Size(121, 48);
+            this.butOpenTaskInExcell.Size = new System.Drawing.Size(122, 48);
             this.butOpenTaskInExcell.TabIndex = 10;
-            this.butOpenTaskInExcell.Text = "Открыть в Excell все задачи списка";
+            this.butOpenTaskInExcell.Text = "Открыть в Excel\nвсе задачи списка";
             this.butOpenTaskInExcell.UseVisualStyleBackColor = true;
             this.butOpenTaskInExcell.Click += new System.EventHandler(this.button1_Click_1);
             // 
@@ -281,9 +288,10 @@
             // 
             this.groupBox2.Controls.Add(this.tBxStatusesFilter);
             this.groupBox2.Controls.Add(this.btnFilter);
+            this.groupBox2.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.groupBox2.Location = new System.Drawing.Point(32, 78);
             this.groupBox2.Name = "groupBox2";
-            this.groupBox2.Size = new System.Drawing.Size(410, 48);
+            this.groupBox2.Size = new System.Drawing.Size(420, 48);
             this.groupBox2.TabIndex = 20;
             this.groupBox2.TabStop = false;
             this.groupBox2.Text = "По статусу";
@@ -291,10 +299,12 @@
             // tBxStatusesFilter
             // 
             this.tBxStatusesFilter.Enabled = false;
-            this.tBxStatusesFilter.Location = new System.Drawing.Point(6, 20);
+            this.tBxStatusesFilter.AutoSize = false;
+            this.tBxStatusesFilter.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
+            this.tBxStatusesFilter.Location = new System.Drawing.Point(10, 18);
             this.tBxStatusesFilter.Name = "tBxStatusesFilter";
             this.tBxStatusesFilter.ReadOnly = true;
-            this.tBxStatusesFilter.Size = new System.Drawing.Size(365, 20);
+            this.tBxStatusesFilter.Size = new System.Drawing.Size(365, 24);
             this.tBxStatusesFilter.TabIndex = 21;
             // 
             // btnFilter
@@ -302,7 +312,8 @@
             this.btnFilter.BackgroundImage = global::time_schedule.Properties.Resources.img_369387__2_;
             this.btnFilter.Enabled = false;
             this.btnFilter.Image = global::time_schedule.Properties.Resources.kisspng_computer_icons_electronic_filter_low_pass_filter_5af607c33d0303_5914893915260732832499;
-            this.btnFilter.Location = new System.Drawing.Point(377, 9);
+            this.btnFilter.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
+            this.btnFilter.Location = new System.Drawing.Point(383, 9);
             this.btnFilter.Name = "btnFilter";
             this.btnFilter.Size = new System.Drawing.Size(27, 33);
             this.btnFilter.TabIndex = 20;
@@ -354,9 +365,10 @@
             this.groupBox3.Controls.Add(this.label7);
             this.groupBox3.Controls.Add(this.cBxOverdue);
             this.groupBox3.Controls.Add(this.cBxNotStarted);
+            this.groupBox3.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.groupBox3.Location = new System.Drawing.Point(13, 12);
             this.groupBox3.Name = "groupBox3";
-            this.groupBox3.Size = new System.Drawing.Size(461, 43);
+            this.groupBox3.Size = new System.Drawing.Size(464, 43);
             this.groupBox3.TabIndex = 22;
             this.groupBox3.TabStop = false;
             this.groupBox3.Text = "Показать только";
@@ -367,9 +379,10 @@
             this.groupBox4.Controls.Add(this.cBxFilterByDate);
             this.groupBox4.Controls.Add(this.groupBox2);
             this.groupBox4.Controls.Add(this.cBxFilterByStatus);
+            this.groupBox4.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left | System.Windows.Forms.AnchorStyles.Right;
             this.groupBox4.Location = new System.Drawing.Point(13, 61);
             this.groupBox4.Name = "groupBox4";
-            this.groupBox4.Size = new System.Drawing.Size(461, 137);
+            this.groupBox4.Size = new System.Drawing.Size(464, 137);
             this.groupBox4.TabIndex = 23;
             this.groupBox4.TabStop = false;
             this.groupBox4.Text = "Отфильтровать";
@@ -377,44 +390,44 @@
             // btnChangeToSelectTasks
             // 
             this.btnChangeToSelectTasks.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.btnChangeToSelectTasks.Location = new System.Drawing.Point(480, 284);
+            this.btnChangeToSelectTasks.Location = new System.Drawing.Point(485, 284);
             this.btnChangeToSelectTasks.Name = "btnChangeToSelectTasks";
-            this.btnChangeToSelectTasks.Size = new System.Drawing.Size(121, 48);
+            this.btnChangeToSelectTasks.Size = new System.Drawing.Size(122, 48);
             this.btnChangeToSelectTasks.TabIndex = 10;
-            this.btnChangeToSelectTasks.Text = "Изменить все задачи списка";
+            this.btnChangeToSelectTasks.Text = "Изменить все\nзадачи списка";
             this.btnChangeToSelectTasks.UseVisualStyleBackColor = true;
             this.btnChangeToSelectTasks.Click += new System.EventHandler(this.ChangeSelectTasks_Click);
             // 
             // chkMultySelectTask
             // 
             this.chkMultySelectTask.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.chkMultySelectTask.Location = new System.Drawing.Point(482, 246);
+            this.chkMultySelectTask.Location = new System.Drawing.Point(487, 246);
             this.chkMultySelectTask.Name = "chkMultySelectTask";
-            this.chkMultySelectTask.Size = new System.Drawing.Size(121, 32);
+            this.chkMultySelectTask.Size = new System.Drawing.Size(120, 32);
             this.chkMultySelectTask.TabIndex = 24;
-            this.chkMultySelectTask.Text = "Выделение  нескольких задач";
+            this.chkMultySelectTask.Text = "Выделение\r\nнескольких задач";
             this.chkMultySelectTask.UseVisualStyleBackColor = true;
             this.chkMultySelectTask.CheckedChanged += new System.EventHandler(this.chkMultySelectTask_CheckedChanged);
             // 
             // butDeleteTaskInlBx
             // 
             this.butDeleteTaskInlBx.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.butDeleteTaskInlBx.Location = new System.Drawing.Point(481, 542);
+            this.butDeleteTaskInlBx.Location = new System.Drawing.Point(485, 542);
             this.butDeleteTaskInlBx.Name = "butDeleteTaskInlBx";
-            this.butDeleteTaskInlBx.Size = new System.Drawing.Size(121, 46);
+            this.butDeleteTaskInlBx.Size = new System.Drawing.Size(122, 46);
             this.butDeleteTaskInlBx.TabIndex = 25;
-            this.butDeleteTaskInlBx.Text = "Удалить все задачи списка";
+            this.butDeleteTaskInlBx.Text = "Удалить все\nзадачи списка";
             this.butDeleteTaskInlBx.UseVisualStyleBackColor = true;
             this.butDeleteTaskInlBx.Click += new System.EventHandler(this.butDeleteTaskInlBx_Click);
             // 
             // butAddProjectToSelectTasks
             // 
             this.butAddProjectToSelectTasks.Anchor = System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right;
-            this.butAddProjectToSelectTasks.Location = new System.Drawing.Point(480, 402);
+            this.butAddProjectToSelectTasks.Location = new System.Drawing.Point(485, 402);
             this.butAddProjectToSelectTasks.Name = "butAddProjectToSelectTasks";
             this.butAddProjectToSelectTasks.Size = new System.Drawing.Size(122, 48);
             this.butAddProjectToSelectTasks.TabIndex = 26;
-            this.butAddProjectToSelectTasks.Text = "Добавить проекты всем задачам списка";
+            this.butAddProjectToSelectTasks.Text = "Добавить проекты\nвсем задачам списка";
             this.butAddProjectToSelectTasks.UseVisualStyleBackColor = true;
             this.butAddProjectToSelectTasks.Click += new System.EventHandler(this.butAddProjectToSelectTasks_Click);
             // 
@@ -423,7 +436,7 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(619, 687);
-            this.MinimumSize = new System.Drawing.Size(635, 726);
+            this.MinimumSize = new System.Drawing.Size(621, 726);
             this.Controls.Add(this.butAddProjectToSelectTasks);
             this.Controls.Add(this.butDeleteTaskInlBx);
             this.Controls.Add(this.chkMultySelectTask);

@@ -13,26 +13,11 @@ namespace time_schedule {
         yes,
         no
     }
-    public partial class fmAddPerson : StyledWindowForm {
+    public partial class fmAddPerson : UnifiedWindowForm {
         /// <summary>Устанавливает Enter как подтверждение ввода имени исполнителя.</summary>
         public fmAddPerson() {
             InitializeComponent();
             AcceptButton = btnAddPerson;
-        }
-        /// <summary>Согласует вертикальные центры поля и кнопки и убирает пустое пространство снизу.</summary>
-        protected override void OnShown(EventArgs e) {
-            base.OnShown(e);
-            Control visualInput = ThemeControlStyler.GetVisualControl(personName);
-            if (visualInput == null || !ReferenceEquals(visualInput.Parent, btnAddPerson.Parent)) return;
-            const int spacing = 6;
-            const int bottomMargin = 12;
-            label1.Left = visualInput.Left;
-            label1.Top = visualInput.Top - label1.Height - spacing;
-            btnAddPerson.Top = visualInput.Top + (visualInput.Height - btnAddPerson.Height) / 2;
-            int contentHeight = Math.Max(visualInput.Bottom, btnAddPerson.Bottom) + bottomMargin;
-            int chrome = ReferenceEquals(btnAddPerson.Parent, this) ? 0 : WindowChromeHeight;
-            if (ClientSize.Height != chrome + contentHeight)
-                ClientSize = new Size(ClientSize.Width, chrome + contentHeight);
         }
         public CreatePerson CreatePerson { get; private set; } = CreatePerson.no;
         public void SetCreatePerson(CreatePerson createPerson) {

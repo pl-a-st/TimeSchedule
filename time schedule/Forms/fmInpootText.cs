@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace time_schedule
 {
-    public partial class fmInpootText : StyledWindowForm
+    public partial class fmInpootText : UnifiedWindowForm
     {
         /// <summary>Назначает штатные клавиши Enter и Esc кнопкам ввода и отмены.</summary>
         public fmInpootText()

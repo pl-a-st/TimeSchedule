@@ -125,8 +125,8 @@ namespace time_schedule.Forms {
             // 
             // btnApply
             // 
-            this.btnApply.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnApply.Location = new System.Drawing.Point(62, 250);
+            this.btnApply.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.btnApply.Location = new System.Drawing.Point(58, 250);
             this.btnApply.Name = "btnApply";
             this.btnApply.Size = new System.Drawing.Size(142, 29);
             this.btnApply.TabIndex = 7;
@@ -136,8 +136,8 @@ namespace time_schedule.Forms {
             // 
             // btnCancel
             // 
-            this.btnCancel.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left)));
-            this.btnCancel.Location = new System.Drawing.Point(228, 250);
+            this.btnCancel.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.btnCancel.Location = new System.Drawing.Point(224, 250);
             this.btnCancel.Name = "btnCancel";
             this.btnCancel.Size = new System.Drawing.Size(142, 29);
             this.btnCancel.TabIndex = 8;
@@ -150,6 +150,7 @@ namespace time_schedule.Forms {
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(423, 301);
+            this.MinimumSize = new System.Drawing.Size(423, 341);
             this.Controls.Add(this.btnChange);
             this.Controls.Add(this.btnCancel);
             this.Controls.Add(this.btnApply);
