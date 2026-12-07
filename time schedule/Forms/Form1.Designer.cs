@@ -61,21 +61,29 @@
             this.addFiveDays = new time_schedule.ButtonForShedule();
             this.NewRefresh = new time_schedule.ButtonForShedule();
             this.btnNewTask = new time_schedule.ButtonForShedule();
+            this.mainToolbarLayout = new System.Windows.Forms.TableLayoutPanel();
+            this.mainToolbarGroup = new System.Windows.Forms.FlowLayoutPanel();
+            this.mainDateSlot = new System.Windows.Forms.Panel();
+            this.mainToolbarSeparator = new time_schedule.StyledSeparator();
             this.plMain.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.pBForLine)).BeginInit();
             this.menuStrip1.SuspendLayout();
+            this.mainToolbarLayout.SuspendLayout();
+            this.mainToolbarGroup.SuspendLayout();
+            this.mainDateSlot.SuspendLayout();
             this.SuspendLayout();
             // 
             // dateTimePicker1
             // 
-            this.dateTimePicker1.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.dateTimePicker1.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
             this.dateTimePicker1.CalendarMonthBackground = System.Drawing.Color.FromArgb(((int)(((byte)(32)))), ((int)(((byte)(32)))), ((int)(((byte)(32)))));
             this.themeControlAppearance.SetDatePickerVisualHeight(this.dateTimePicker1, 34);
             this.dateTimePicker1.Font = new System.Drawing.Font("Microsoft Sans Serif", 9F);
-            this.dateTimePicker1.Location = new System.Drawing.Point(464, 798);
+            this.dateTimePicker1.Location = new System.Drawing.Point(0, 6);
             this.dateTimePicker1.Name = "dateTimePicker1";
             this.dateTimePicker1.Size = new System.Drawing.Size(220, 21);
-            this.dateTimePicker1.TabIndex = 8;
+            this.dateTimePicker1.TabIndex = 0;
             this.dateTimePicker1.CloseUp += new System.EventHandler(this.dateTimePicker1_CloseUp);
             this.dateTimePicker1.ValueChanged += new System.EventHandler(this.dateTimePicker1_ValueChanged);
             this.dateTimePicker1.Enter += new System.EventHandler(this.dateTimePicker1_Enter);
@@ -83,16 +91,17 @@
             // 
             // bTnToDay
             // 
-            this.bTnToDay.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.bTnToDay.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.bTnToDay.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(80)))), ((int)(((byte)(80)))), ((int)(((byte)(85)))));
             this.themeControlAppearance.SetButtonColorRole(this.bTnToDay, time_schedule.ButtonColorRole.Accent);
             this.bTnToDay.FlatAppearance.BorderSize = 0;
             this.bTnToDay.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.bTnToDay.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.bTnToDay.Location = new System.Drawing.Point(329, 792);
+            this.bTnToDay.Location = new System.Drawing.Point(56, 0);
+            this.bTnToDay.Margin = new System.Windows.Forms.Padding(4, 0, 5, 0);
             this.bTnToDay.Name = "bTnToDay";
             this.bTnToDay.Size = new System.Drawing.Size(75, 34);
-            this.bTnToDay.TabIndex = 5;
+            this.bTnToDay.TabIndex = 1;
             this.bTnToDay.Text = "Сегодня";
             this.bTnToDay.UseVisualStyleBackColor = false;
             this.bTnToDay.Click += new System.EventHandler(this.button3_Click);
@@ -121,7 +130,7 @@
             this.button1.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
             this.button1.Location = new System.Drawing.Point(23, 64);
             this.button1.Name = "button1";
-            this.button1.Size = new System.Drawing.Size(169, 32);
+            this.button1.Size = new System.Drawing.Size(169, 31);
             this.button1.TabIndex = 10;
             this.button1.Text = "Проекты";
             this.button1.UseVisualStyleBackColor = false;
@@ -129,20 +138,16 @@
             // 
             // plMain
             // 
-            this.plMain.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
             this.plMain.AutoScroll = true;
             this.plMain.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(248)))));
             this.plMain.Controls.Add(this.pBForLine);
             this.plMain.Location = new System.Drawing.Point(193, 97);
             this.plMain.Name = "plMain";
-            this.plMain.Size = new System.Drawing.Size(990, 647);
+            this.plMain.Size = new System.Drawing.Size(990, 656);
             this.plMain.TabIndex = 0;
             this.plMain.Scroll += new System.Windows.Forms.ScrollEventHandler(this.ScrollChange);
             this.plMain.MouseEnter += new System.EventHandler(this.plMain_MouseEnter);
             this.plMain.MouseMove += new System.Windows.Forms.MouseEventHandler(this.plMain_MouseMove);
-            this.plMain.Resize += new System.EventHandler(this.plMain_Resize);
             // 
             // pBForLine
             // 
@@ -155,11 +160,10 @@
             // 
             // plForDate
             // 
-            this.plForDate.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
             this.plForDate.AutoScroll = true;
             this.plForDate.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
             this.plForDate.Enabled = false;
+            this.plForDate.Font = new System.Drawing.Font("Microsoft Sans Serif", 8F);
             this.plForDate.Location = new System.Drawing.Point(193, 65);
             this.plForDate.Name = "plForDate";
             this.plForDate.Size = new System.Drawing.Size(990, 50);
@@ -178,7 +182,7 @@
             this.cBxShowTask});
             this.toolStripMenuItem1.ForeColor = System.Drawing.Color.Black;
             this.toolStripMenuItem1.Name = "toolStripMenuItem1";
-            this.toolStripMenuItem1.Size = new System.Drawing.Size(53, 22);
+            this.toolStripMenuItem1.Size = new System.Drawing.Size(48, 22);
             this.toolStripMenuItem1.Text = "Меню";
             // 
             // сенитьПользователяToolStripMenuItem
@@ -193,14 +197,14 @@
             // toolStripMenuItem2
             // 
             this.toolStripMenuItem2.Name = "toolStripMenuItem2";
-            this.toolStripMenuItem2.Size = new System.Drawing.Size(108, 22);
+            this.toolStripMenuItem2.Size = new System.Drawing.Size(104, 22);
             this.toolStripMenuItem2.Text = "reader";
             this.toolStripMenuItem2.Click += new System.EventHandler(this.toolStripMenuItem2_Click_1);
             // 
             // adminToolStripMenuItem
             // 
             this.adminToolStripMenuItem.Name = "adminToolStripMenuItem";
-            this.adminToolStripMenuItem.Size = new System.Drawing.Size(108, 22);
+            this.adminToolStripMenuItem.Size = new System.Drawing.Size(104, 22);
             this.adminToolStripMenuItem.Text = "admin";
             this.adminToolStripMenuItem.Click += new System.EventHandler(this.adminToolStripMenuItem_Click);
             // 
@@ -217,14 +221,14 @@
             // выбратьToolStripMenuItem
             // 
             this.выбратьToolStripMenuItem.Name = "выбратьToolStripMenuItem";
-            this.выбратьToolStripMenuItem.Size = new System.Drawing.Size(121, 22);
+            this.выбратьToolStripMenuItem.Size = new System.Drawing.Size(118, 22);
             this.выбратьToolStripMenuItem.Text = "Выбрать";
             this.выбратьToolStripMenuItem.Click += new System.EventHandler(this.выбратьToolStripMenuItem_Click);
             // 
             // создатьToolStripMenuItem
             // 
             this.создатьToolStripMenuItem.Name = "создатьToolStripMenuItem";
-            this.создатьToolStripMenuItem.Size = new System.Drawing.Size(121, 22);
+            this.создатьToolStripMenuItem.Size = new System.Drawing.Size(118, 22);
             this.создатьToolStripMenuItem.Text = "Создать";
             this.создатьToolStripMenuItem.Click += new System.EventHandler(this.создатьToolStripMenuItem_Click);
             // 
@@ -274,6 +278,7 @@
             // menuStrip1
             // 
             this.menuStrip1.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(250)))));
+            this.menuStrip1.Font = new System.Drawing.Font("Microsoft Sans Serif", 8.25F);
             this.menuStrip1.Items.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.toolStripMenuItem1});
             this.menuStrip1.Location = new System.Drawing.Point(0, 0);
@@ -286,13 +291,11 @@
             // 
             // plPersonButton
             // 
-            this.plPersonButton.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left)));
             this.plPersonButton.AutoScroll = true;
             this.plPersonButton.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(245)))), ((int)(((byte)(245)))), ((int)(((byte)(248)))));
             this.plPersonButton.Location = new System.Drawing.Point(23, 97);
             this.plPersonButton.Name = "plPersonButton";
-            this.plPersonButton.Size = new System.Drawing.Size(200, 626);
+            this.plPersonButton.Size = new System.Drawing.Size(200, 656);
             this.plPersonButton.TabIndex = 4;
             this.plPersonButton.Scroll += new System.Windows.Forms.ScrollEventHandler(this.plPersonButton_Scroll);
             // 
@@ -329,7 +332,7 @@
             this.button2.FlatAppearance.BorderSize = 0;
             this.button2.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.button2.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.button2.Location = new System.Drawing.Point(181, 765);
+            this.button2.Location = new System.Drawing.Point(34, 759);
             this.button2.Name = "button2";
             this.button2.Size = new System.Drawing.Size(80, 24);
             this.button2.TabIndex = 14;
@@ -340,65 +343,125 @@
             // 
             // minusFiveDay
             // 
-            this.minusFiveDay.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.minusFiveDay.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.minusFiveDay.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(80)))), ((int)(((byte)(80)))), ((int)(((byte)(85)))));
             this.minusFiveDay.FlatAppearance.BorderSize = 0;
             this.minusFiveDay.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.minusFiveDay.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.minusFiveDay.Location = new System.Drawing.Point(277, 792);
+            this.minusFiveDay.Location = new System.Drawing.Point(4, 0);
+            this.minusFiveDay.Margin = new System.Windows.Forms.Padding(4, 0, 5, 0);
             this.minusFiveDay.Name = "minusFiveDay";
             this.minusFiveDay.Size = new System.Drawing.Size(43, 34);
-            this.minusFiveDay.TabIndex = 9;
+            this.minusFiveDay.TabIndex = 0;
             this.minusFiveDay.Text = "-5 ";
             this.minusFiveDay.UseVisualStyleBackColor = false;
             this.minusFiveDay.Click += new System.EventHandler(this.MinusFiveDays_Click);
             // 
             // addFiveDays
             // 
-            this.addFiveDays.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.addFiveDays.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.addFiveDays.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(80)))), ((int)(((byte)(80)))), ((int)(((byte)(85)))));
             this.addFiveDays.FlatAppearance.BorderSize = 0;
             this.addFiveDays.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.addFiveDays.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.addFiveDays.Location = new System.Drawing.Point(413, 792);
+            this.addFiveDays.Location = new System.Drawing.Point(140, 0);
+            this.addFiveDays.Margin = new System.Windows.Forms.Padding(4, 0, 5, 0);
             this.addFiveDays.Name = "addFiveDays";
             this.addFiveDays.Size = new System.Drawing.Size(42, 34);
-            this.addFiveDays.TabIndex = 7;
+            this.addFiveDays.TabIndex = 2;
             this.addFiveDays.Text = "+5";
             this.addFiveDays.UseVisualStyleBackColor = false;
             this.addFiveDays.Click += new System.EventHandler(this.PlusFiveDays);
             // 
             // NewRefresh
             // 
-            this.NewRefresh.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.NewRefresh.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.NewRefresh.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(80)))), ((int)(((byte)(80)))), ((int)(((byte)(85)))));
             this.NewRefresh.Cursor = System.Windows.Forms.Cursors.Default;
             this.NewRefresh.FlatAppearance.BorderSize = 0;
             this.NewRefresh.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.NewRefresh.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.NewRefresh.Location = new System.Drawing.Point(693, 792);
+            this.NewRefresh.Location = new System.Drawing.Point(420, 0);
+            this.NewRefresh.Margin = new System.Windows.Forms.Padding(4, 0, 5, 0);
             this.NewRefresh.Name = "NewRefresh";
             this.NewRefresh.Size = new System.Drawing.Size(110, 34);
-            this.NewRefresh.TabIndex = 3;
+            this.NewRefresh.TabIndex = 4;
             this.NewRefresh.Text = "Обновить";
             this.NewRefresh.UseVisualStyleBackColor = false;
             this.NewRefresh.Click += new System.EventHandler(this.NewRefresh_Click);
             // 
             // btnNewTask
             // 
-            this.btnNewTask.Anchor = System.Windows.Forms.AnchorStyles.Bottom;
+            this.btnNewTask.Anchor = System.Windows.Forms.AnchorStyles.None;
             this.btnNewTask.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(80)))), ((int)(((byte)(80)))), ((int)(((byte)(85)))));
             this.btnNewTask.Cursor = System.Windows.Forms.Cursors.Default;
             this.btnNewTask.FlatAppearance.BorderSize = 0;
             this.btnNewTask.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
             this.btnNewTask.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(240)))), ((int)(((byte)(240)))), ((int)(((byte)(240)))));
-            this.btnNewTask.Location = new System.Drawing.Point(812, 792);
+            this.btnNewTask.Location = new System.Drawing.Point(539, 0);
+            this.btnNewTask.Margin = new System.Windows.Forms.Padding(4, 0, 5, 0);
             this.btnNewTask.Name = "btnNewTask";
             this.btnNewTask.Size = new System.Drawing.Size(110, 34);
-            this.btnNewTask.TabIndex = 3;
+            this.btnNewTask.TabIndex = 5;
             this.btnNewTask.Text = "Новая задача";
             this.btnNewTask.UseVisualStyleBackColor = false;
             this.btnNewTask.Click += new System.EventHandler(this.btnTask_Click);
+            // 
+            // mainToolbarLayout
+            // 
+            this.mainToolbarLayout.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Bottom | System.Windows.Forms.AnchorStyles.Left) 
+            | System.Windows.Forms.AnchorStyles.Right)));
+            this.mainToolbarLayout.ColumnCount = 3;
+            this.mainToolbarLayout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+            this.mainToolbarLayout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle());
+            this.mainToolbarLayout.ColumnStyles.Add(new System.Windows.Forms.ColumnStyle(System.Windows.Forms.SizeType.Percent, 50F));
+            this.mainToolbarLayout.Controls.Add(this.mainToolbarGroup, 1, 0);
+            this.mainToolbarLayout.Location = new System.Drawing.Point(8, 792);
+            this.mainToolbarLayout.Margin = new System.Windows.Forms.Padding(0);
+            this.mainToolbarLayout.Name = "mainToolbarLayout";
+            this.mainToolbarLayout.RowCount = 1;
+            this.mainToolbarLayout.RowStyles.Add(new System.Windows.Forms.RowStyle(System.Windows.Forms.SizeType.Percent, 100F));
+            this.mainToolbarLayout.Size = new System.Drawing.Size(1183, 34);
+            this.mainToolbarLayout.TabIndex = 3;
+            // 
+            // mainToolbarGroup
+            // 
+            this.mainToolbarGroup.Anchor = System.Windows.Forms.AnchorStyles.None;
+            this.mainToolbarGroup.AutoSize = true;
+            this.mainToolbarGroup.AutoSizeMode = System.Windows.Forms.AutoSizeMode.GrowAndShrink;
+            this.mainToolbarGroup.Controls.Add(this.minusFiveDay);
+            this.mainToolbarGroup.Controls.Add(this.bTnToDay);
+            this.mainToolbarGroup.Controls.Add(this.addFiveDays);
+            this.mainToolbarGroup.Controls.Add(this.mainDateSlot);
+            this.mainToolbarGroup.Controls.Add(this.NewRefresh);
+            this.mainToolbarGroup.Controls.Add(this.btnNewTask);
+            this.mainToolbarGroup.Location = new System.Drawing.Point(264, 0);
+            this.mainToolbarGroup.Margin = new System.Windows.Forms.Padding(0);
+            this.mainToolbarGroup.Name = "mainToolbarGroup";
+            this.mainToolbarGroup.Size = new System.Drawing.Size(654, 34);
+            this.mainToolbarGroup.TabIndex = 0;
+            this.mainToolbarGroup.WrapContents = false;
+            // 
+            // mainDateSlot
+            // 
+            this.mainDateSlot.Anchor = System.Windows.Forms.AnchorStyles.None;
+            this.mainDateSlot.Controls.Add(this.dateTimePicker1);
+            this.mainDateSlot.Location = new System.Drawing.Point(191, 0);
+            this.mainDateSlot.Margin = new System.Windows.Forms.Padding(4, 0, 5, 0);
+            this.mainDateSlot.Name = "mainDateSlot";
+            this.mainDateSlot.Size = new System.Drawing.Size(220, 34);
+            this.mainDateSlot.TabIndex = 3;
+            // 
+            // mainToolbarSeparator
+            // 
+            this.mainToolbarSeparator.Location = new System.Drawing.Point(268, 777);
+            this.mainToolbarSeparator.Name = "mainToolbarSeparator";
+            this.mainToolbarSeparator.Size = new System.Drawing.Size(662, 1);
+            this.mainToolbarSeparator.TabIndex = 0;
+            this.mainToolbarSeparator.TabStop = false;
+            this.mainToolbarSeparator.TargetControl = this.mainToolbarGroup;
+            this.mainToolbarSeparator.TargetInset = -4;
+            this.mainToolbarSeparator.TargetOffset = 15;
             // 
             // Form1
             // 
@@ -410,16 +473,12 @@
             this.Controls.Add(this.btnSetings);
             this.Controls.Add(this.lblProjects);
             this.Controls.Add(this.button1);
-            this.Controls.Add(this.minusFiveDay);
-            this.Controls.Add(this.addFiveDays);
-            this.Controls.Add(this.bTnToDay);
-            this.Controls.Add(this.NewRefresh);
-            this.Controls.Add(this.btnNewTask);
             this.Controls.Add(this.plMain);
             this.Controls.Add(this.plForDate);
             this.Controls.Add(this.menuStrip1);
             this.Controls.Add(this.plPersonButton);
-            this.Controls.Add(this.dateTimePicker1);
+            this.Controls.Add(this.mainToolbarSeparator);
+            this.Controls.Add(this.mainToolbarLayout);
             this.Controls.Add(this.cBxSeetingsProjects);
             this.ForeColor = System.Drawing.Color.FromArgb(((int)(((byte)(25)))), ((int)(((byte)(39)))), ((int)(((byte)(60)))));
             this.Icon = ((System.Drawing.Icon)(resources.GetObject("$this.Icon")));
@@ -436,6 +495,10 @@
             ((System.ComponentModel.ISupportInitialize)(this.pBForLine)).EndInit();
             this.menuStrip1.ResumeLayout(false);
             this.menuStrip1.PerformLayout();
+            this.mainToolbarLayout.ResumeLayout(false);
+            this.mainToolbarLayout.PerformLayout();
+            this.mainToolbarGroup.ResumeLayout(false);
+            this.mainDateSlot.ResumeLayout(false);
             this.ResumeLayout(false);
             this.PerformLayout();
 
@@ -447,6 +510,15 @@
         private time_schedule.ThemeControlAppearance themeControlAppearance;
         /// <summary>Геометрия кнопок шапки календаря.</summary>
         private time_schedule.ThemeButtonGeometry themeButtonGeometry;
+
+        /// <summary>Штатная раскладка нижних команд, задающая положение группы.</summary>
+        private System.Windows.Forms.TableLayoutPanel mainToolbarLayout;
+        /// <summary>Группа команд с редактируемыми размерами, порядком и интервалами.</summary>
+        private System.Windows.Forms.FlowLayoutPanel mainToolbarGroup;
+        /// <summary>Фиксированная ячейка даты, изолирующая декоративный слой от поточной раскладки.</summary>
+        private System.Windows.Forms.Panel mainDateSlot;
+        /// <summary>Тематическая линия, связанная с геометрией группы.</summary>
+        private time_schedule.StyledSeparator mainToolbarSeparator;
 
         private System.Windows.Forms.Panel plMain;
         private System.Windows.Forms.Panel plForDate;

@@ -96,6 +96,9 @@
     <Compile Include="Theme\ThemeWindowFrame.cs" />
     <Compile Include="Theme\ThemeVisuals.cs" />
     <Compile Include="Theme\ThemeApplication.cs" />
+    <Compile Include="Controls\StyledSeparator.cs">
+      <SubType>Component</SubType>
+    </Compile>
     <Compile Include="Controls\StyledGroupBox.cs">
       <SubType>Component</SubType>
     </Compile>

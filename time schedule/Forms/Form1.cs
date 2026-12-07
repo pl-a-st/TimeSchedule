@@ -848,9 +848,10 @@ namespace time_schedule
         {
 
         }
+        /// <summary>Ширина строки исполнителя по кнопке-заголовку, заданной в Designer.</summary>
         public int GetPersonButtonWith()
         {
-            return plMain.Location.X - plPersonButton.Location.X - 2;
+            return Math.Max(1, button1.Width - 1);
         }
         /// <summary>Оркестрирует очистку элементов календаря и записывает измерения прежних этапов.</summary>
         private void ClearOldExemplars()
@@ -2444,18 +2445,6 @@ namespace time_schedule
         }
 
 
-
-        private void plMain_Resize(object sender, EventArgs e)
-        {
-            if (plMain.VerticalScroll.Visible == true)
-            {
-                plForDate.Width = plMain.Width - 18;
-            }
-            if (plMain.VerticalScroll.Visible == false)
-            {
-                plForDate.Width = plMain.Width;
-            }
-        }
 
         /// <summary>
         /// Загружает сохранённые наборы при раскрытии штатного ComboBox.
