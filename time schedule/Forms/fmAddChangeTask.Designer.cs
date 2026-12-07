@@ -30,19 +30,19 @@
         {
             this.components = new System.ComponentModel.Container();
             this.themeControlAppearance = new time_schedule.ThemeControlAppearance(this.components);
+            this.dTmTaskDateStart = new time_schedule.StyledDateTimePicker();
+            this.dTmTaskDateFinish = new time_schedule.StyledDateTimePicker();
             this.label1 = new System.Windows.Forms.Label();
             this.cmBxPerson = new System.Windows.Forms.ComboBox();
             this.label2 = new System.Windows.Forms.Label();
             this.tBxTaskName = new System.Windows.Forms.TextBox();
-            this.dTmTaskDateStart = new time_schedule.StyledDateTimePicker();
             this.label3 = new System.Windows.Forms.Label();
             this.label4 = new System.Windows.Forms.Label();
-            this.dTmTaskDateFinish = new time_schedule.StyledDateTimePicker();
             this.nUpDnCounWorkDay = new System.Windows.Forms.NumericUpDown();
             this.rBnWorksDay = new System.Windows.Forms.RadioButton();
             this.rBnDayFinish = new System.Windows.Forms.RadioButton();
             this.label5 = new System.Windows.Forms.Label();
-            this.groupBox1 = new StyledGroupBox();
+            this.groupBox1 = new time_schedule.StyledGroupBox();
             this.rBnDayStart = new System.Windows.Forms.RadioButton();
             this.rBnPreviousTask = new System.Windows.Forms.RadioButton();
             this.btnPreviousTask = new time_schedule.ButtonForShedule();
@@ -50,7 +50,7 @@
             this.label6 = new System.Windows.Forms.Label();
             this.nUpDnPreviousTask = new System.Windows.Forms.NumericUpDown();
             this.btnCreateTask = new time_schedule.ButtonForShedule();
-            this.groupBox2 = new StyledGroupBox();
+            this.groupBox2 = new time_schedule.StyledGroupBox();
             this.btnCancel = new time_schedule.ButtonForShedule();
             this.bTnColor = new time_schedule.ButtonForShedule();
             this.cmBxTaskStatus = new System.Windows.Forms.ComboBox();
@@ -71,6 +71,24 @@
             ((System.ComponentModel.ISupportInitialize)(this.nUpDnTaskNumber)).BeginInit();
             ((System.ComponentModel.ISupportInitialize)(this.nUpDnPrioirity)).BeginInit();
             this.SuspendLayout();
+            // 
+            // dTmTaskDateStart
+            // 
+            this.themeControlAppearance.SetDatePickerVisualHeight(this.dTmTaskDateStart, 24);
+            this.dTmTaskDateStart.Location = new System.Drawing.Point(6, 126);
+            this.dTmTaskDateStart.Name = "dTmTaskDateStart";
+            this.dTmTaskDateStart.Size = new System.Drawing.Size(152, 20);
+            this.dTmTaskDateStart.TabIndex = 4;
+            this.dTmTaskDateStart.ValueChanged += new System.EventHandler(this.dTTaskDateStart_ValueChanged);
+            // 
+            // dTmTaskDateFinish
+            // 
+            this.themeControlAppearance.SetDatePickerVisualHeight(this.dTmTaskDateFinish, 24);
+            this.dTmTaskDateFinish.Location = new System.Drawing.Point(6, 126);
+            this.dTmTaskDateFinish.Name = "dTmTaskDateFinish";
+            this.dTmTaskDateFinish.Size = new System.Drawing.Size(140, 20);
+            this.dTmTaskDateFinish.TabIndex = 6;
+            this.dTmTaskDateFinish.ValueChanged += new System.EventHandler(this.dTmTaskDateFinish_ValueChanged);
             // 
             // label1
             // 
@@ -103,20 +121,10 @@
             // 
             // tBxTaskName
             // 
-            this.tBxTaskName.AutoSize = false;
             this.tBxTaskName.Location = new System.Drawing.Point(10, 65);
             this.tBxTaskName.Name = "tBxTaskName";
-            this.tBxTaskName.Size = new System.Drawing.Size(290, 24);
+            this.tBxTaskName.Size = new System.Drawing.Size(290, 20);
             this.tBxTaskName.TabIndex = 3;
-            // 
-            // dTmTaskDateStart
-            // 
-            this.dTmTaskDateStart.Location = new System.Drawing.Point(6, 126);
-            this.dTmTaskDateStart.Name = "dTmTaskDateStart";
-            this.dTmTaskDateStart.Size = new System.Drawing.Size(274, 20);
-            this.themeControlAppearance.SetDatePickerVisualHeight(this.dTmTaskDateStart, 24);
-            this.dTmTaskDateStart.TabIndex = 4;
-            this.dTmTaskDateStart.ValueChanged += new System.EventHandler(this.dTTaskDateStart_ValueChanged);
             // 
             // label3
             // 
@@ -136,18 +144,8 @@
             this.label4.TabIndex = 7;
             this.label4.Text = "Дата завершения";
             // 
-            // dTmTaskDateFinish
-            // 
-            this.dTmTaskDateFinish.Location = new System.Drawing.Point(6, 126);
-            this.dTmTaskDateFinish.Name = "dTmTaskDateFinish";
-            this.dTmTaskDateFinish.Size = new System.Drawing.Size(274, 20);
-            this.themeControlAppearance.SetDatePickerVisualHeight(this.dTmTaskDateFinish, 24);
-            this.dTmTaskDateFinish.TabIndex = 6;
-            this.dTmTaskDateFinish.ValueChanged += new System.EventHandler(this.dTmTaskDateFinish_ValueChanged);
-            // 
             // nUpDnCounWorkDay
             // 
-            this.nUpDnCounWorkDay.AutoSize = false;
             this.nUpDnCounWorkDay.Location = new System.Drawing.Point(6, 65);
             this.nUpDnCounWorkDay.Maximum = new decimal(new int[] {
             10000000,
@@ -160,7 +158,7 @@
             0,
             -2147483648});
             this.nUpDnCounWorkDay.Name = "nUpDnCounWorkDay";
-            this.nUpDnCounWorkDay.Size = new System.Drawing.Size(152, 24);
+            this.nUpDnCounWorkDay.Size = new System.Drawing.Size(140, 20);
             this.nUpDnCounWorkDay.TabIndex = 9;
             this.nUpDnCounWorkDay.Value = new decimal(new int[] {
             5,
@@ -173,7 +171,7 @@
             // rBnWorksDay
             // 
             this.rBnWorksDay.AutoSize = true;
-            this.rBnWorksDay.Location = new System.Drawing.Point(166, 68);
+            this.rBnWorksDay.Location = new System.Drawing.Point(152, 68);
             this.rBnWorksDay.Name = "rBnWorksDay";
             this.rBnWorksDay.Size = new System.Drawing.Size(114, 17);
             this.rBnWorksDay.TabIndex = 10;
@@ -185,7 +183,7 @@
             // rBnDayFinish
             // 
             this.rBnDayFinish.AutoSize = true;
-            this.rBnDayFinish.Location = new System.Drawing.Point(144, 105);
+            this.rBnDayFinish.Location = new System.Drawing.Point(152, 126);
             this.rBnDayFinish.Name = "rBnDayFinish";
             this.rBnDayFinish.Size = new System.Drawing.Size(136, 17);
             this.rBnDayFinish.TabIndex = 11;
@@ -223,7 +221,7 @@
             // rBnDayStart
             // 
             this.rBnDayStart.AutoSize = true;
-            this.rBnDayStart.Location = new System.Drawing.Point(177, 105);
+            this.rBnDayStart.Location = new System.Drawing.Point(166, 126);
             this.rBnDayStart.Name = "rBnDayStart";
             this.rBnDayStart.Size = new System.Drawing.Size(103, 17);
             this.rBnDayStart.TabIndex = 17;
@@ -262,11 +260,10 @@
             // tBxPreviousTask
             // 
             this.tBxPreviousTask.Enabled = false;
-            this.tBxPreviousTask.AutoSize = false;
             this.tBxPreviousTask.Location = new System.Drawing.Point(4, 72);
             this.tBxPreviousTask.Name = "tBxPreviousTask";
             this.tBxPreviousTask.ReadOnly = true;
-            this.tBxPreviousTask.Size = new System.Drawing.Size(240, 24);
+            this.tBxPreviousTask.Size = new System.Drawing.Size(240, 20);
             this.tBxPreviousTask.TabIndex = 14;
             // 
             // label6
@@ -281,7 +278,6 @@
             // nUpDnPreviousTask
             // 
             this.nUpDnPreviousTask.Enabled = false;
-            this.nUpDnPreviousTask.AutoSize = false;
             this.nUpDnPreviousTask.Location = new System.Drawing.Point(6, 39);
             this.nUpDnPreviousTask.Maximum = new decimal(new int[] {
             10000000,
@@ -290,7 +286,7 @@
             0});
             this.nUpDnPreviousTask.Name = "nUpDnPreviousTask";
             this.nUpDnPreviousTask.ReadOnly = true;
-            this.nUpDnPreviousTask.Size = new System.Drawing.Size(152, 24);
+            this.nUpDnPreviousTask.Size = new System.Drawing.Size(152, 20);
             this.nUpDnPreviousTask.TabIndex = 9;
             this.nUpDnPreviousTask.ValueChanged += new System.EventHandler(this.nUpDnCounWorkDay_ValueChanged);
             // 
@@ -371,7 +367,6 @@
             // nUpDnTaskNumber
             // 
             this.nUpDnTaskNumber.Enabled = false;
-            this.nUpDnTaskNumber.AutoSize = false;
             this.nUpDnTaskNumber.Location = new System.Drawing.Point(10, 23);
             this.nUpDnTaskNumber.Maximum = new decimal(new int[] {
             10000000,
@@ -380,7 +375,7 @@
             0});
             this.nUpDnTaskNumber.Name = "nUpDnTaskNumber";
             this.nUpDnTaskNumber.ReadOnly = true;
-            this.nUpDnTaskNumber.Size = new System.Drawing.Size(93, 24);
+            this.nUpDnTaskNumber.Size = new System.Drawing.Size(93, 20);
             this.nUpDnTaskNumber.TabIndex = 19;
             this.nUpDnTaskNumber.Visible = false;
             // 
@@ -406,7 +401,6 @@
             // 
             // nUpDnPrioirity
             // 
-            this.nUpDnPrioirity.AutoSize = false;
             this.nUpDnPrioirity.Location = new System.Drawing.Point(306, 66);
             this.nUpDnPrioirity.Maximum = new decimal(new int[] {
             10000000,
@@ -414,7 +408,7 @@
             0,
             0});
             this.nUpDnPrioirity.Name = "nUpDnPrioirity";
-            this.nUpDnPrioirity.Size = new System.Drawing.Size(127, 24);
+            this.nUpDnPrioirity.Size = new System.Drawing.Size(127, 20);
             this.nUpDnPrioirity.TabIndex = 23;
             this.nUpDnPrioirity.Value = new decimal(new int[] {
             1,
@@ -475,11 +469,10 @@
             // 
             // tBxProjects
             // 
-            this.tBxProjects.AutoSize = false;
             this.tBxProjects.Location = new System.Drawing.Point(115, 25);
             this.tBxProjects.Name = "tBxProjects";
             this.tBxProjects.ReadOnly = true;
-            this.tBxProjects.Size = new System.Drawing.Size(445, 24);
+            this.tBxProjects.Size = new System.Drawing.Size(445, 20);
             this.tBxProjects.TabIndex = 18;
             // 
             // fmAddChangeTask
@@ -487,8 +480,6 @@
             this.AutoScaleDimensions = new System.Drawing.SizeF(6F, 13F);
             this.AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
             this.ClientSize = new System.Drawing.Size(606, 349);
-            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
-            this.MaximizeBox = false;
             this.Controls.Add(this.button2);
             this.Controls.Add(this.label9);
             this.Controls.Add(this.tBxProjects);
@@ -509,9 +500,10 @@
             this.Controls.Add(this.label2);
             this.Controls.Add(this.cmBxPerson);
             this.Controls.Add(this.label1);
+            this.FormBorderStyle = System.Windows.Forms.FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
-            this.ShowIcon = false;
             this.Name = "fmAddChangeTask";
+            this.ShowIcon = false;
             this.StartPosition = System.Windows.Forms.FormStartPosition.CenterParent;
             this.Text = "Добавление задачи";
             this.Activated += new System.EventHandler(this.fmAddChangeTask_Activated);
@@ -540,15 +532,12 @@
         private System.Windows.Forms.ComboBox cmBxPerson;
         private System.Windows.Forms.Label label2;
         private System.Windows.Forms.TextBox tBxTaskName;
-        private System.Windows.Forms.DateTimePicker dTmTaskDateStart;
         private System.Windows.Forms.Label label3;
         private System.Windows.Forms.Label label4;
-        private System.Windows.Forms.DateTimePicker dTmTaskDateFinish;
         private System.Windows.Forms.NumericUpDown nUpDnCounWorkDay;
         private System.Windows.Forms.RadioButton rBnWorksDay;
         private System.Windows.Forms.RadioButton rBnDayFinish;
         private System.Windows.Forms.Label label5;
-        private System.Windows.Forms.GroupBox groupBox1;
         private System.Windows.Forms.RadioButton rBnDayStart;
         private System.Windows.Forms.RadioButton rBnPreviousTask;
         private System.Windows.Forms.TextBox tBxPreviousTask;
@@ -558,7 +547,6 @@
         {
             btnCreateTask.Text = name;
         }
-        private System.Windows.Forms.GroupBox groupBox2;
         private System.Windows.Forms.ComboBox cmBxTaskStatus;
         private System.Windows.Forms.Label label7;
         private System.Windows.Forms.NumericUpDown nUpDnTaskNumber;
@@ -574,5 +562,9 @@
         private ButtonForShedule addPerson;
         private ButtonForShedule btnCopyAnotherProject;
         private ButtonForShedule button2;
+        private StyledDateTimePicker dTmTaskDateStart;
+        private StyledDateTimePicker dTmTaskDateFinish;
+        private StyledGroupBox groupBox1;
+        private StyledGroupBox groupBox2;
     }
 }
