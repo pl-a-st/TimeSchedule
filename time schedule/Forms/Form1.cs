@@ -20,7 +20,7 @@ namespace time_schedule
         All,
         Minimum
     }
-    public partial class Form1 : StyledWindowForm
+    public partial class Form1 : UnifiedWindowForm
     {
         public Statuses.FormReadyToBeAddedControl FormReadyToBeAddedControl { get; private set; } = Statuses.FormReadyToBeAddedControl.NotReady;
         public RefreshType RefreshType { get; private set; } = RefreshType.Minimum;
@@ -153,7 +153,6 @@ namespace time_schedule
             menu.DropDownItems.Add("Контролы", null, (sender, e) => ShowTestForm(() => new fmTestControls()));
             menu.DropDownItems.Add("Компоновка", null, (sender, e) => ShowTestForm(() => new fmTestLayout()));
             menu.DropDownItems.Add("Диалоги", null, (sender, e) => ShowTestForm(() => new fmTestDialog()));
-            menu.DropDownItems.Add("Моя испытательная форма", null, (sender, e) => ShowTestForm(() => new fmThemeAcceptance(), modeless: true));
             menuStrip1.Items.Add(menu);
         }
 
@@ -1213,6 +1212,7 @@ namespace time_schedule
         /// <param name="refreshAction">Операция обновления, выполняемая вызывающим потоком.</param>
         private void RunWithProgressWindow(Action refreshAction)
         {
+            Stopwatch progressTiming = Stopwatch.StartNew();
             Rectangle mainBounds = Bounds;
             ManualResetEventSlim windowReady = new ManualResetEventSlim(false);
             fmProgressBar progressWindow = null;
@@ -1272,12 +1272,14 @@ namespace time_schedule
                 throw new InvalidOperationException("Окно обновления календаря завершилось до начала операции.");
             }
 
+            long progressOpenMs = progressTiming.ElapsedMilliseconds;
             try
             {
                 refreshAction();
             }
             finally
             {
+                long progressCloseStartMs = progressTiming.ElapsedMilliseconds;
                 Interlocked.Exchange(ref stopRequested, 1);
                 try
                 {
@@ -1291,6 +1293,10 @@ namespace time_schedule
                     windowReady.Dispose();
                 else
                     Trace.WriteLine("TimeSchedule progress window: timed out while closing.");
+                long totalMs = progressTiming.ElapsedMilliseconds;
+                Trace.WriteLine("TimeSchedule refresh-progress: open-ms=" + progressOpenMs +
+                    " refresh-ms=" + (progressCloseStartMs - progressOpenMs) +
+                    " close-ms=" + (totalMs - progressCloseStartMs) + " total-ms=" + totalMs);
             }
         }
 

@@ -82,7 +82,7 @@ namespace time_schedule
             ThemePalette colors = ThemeManager.Palette;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             bool unified = number.Parent is StyledInputFrame &&
-                number.FindForm() is StyledWindowForm window && window.UseUnifiedInputLayout;
+                ThemeBasicControls.IsPilot(number);
             e.Graphics.Clear(unified ? number.BackColor : Enabled ? colors.Button : colors.ButtonDisabled);
             if (hoveredDirection != 0 && Enabled)
             {

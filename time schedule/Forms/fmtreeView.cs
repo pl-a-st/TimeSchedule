@@ -8,46 +8,37 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace time_schedule
-{
-    public partial class fmtreeView : UnifiedWindowForm
-    {
-        public BtnClick BtnClick
-        {
+namespace time_schedule {
+    /// <summary>Диалог выбора элементов дерева с общим оформлением окна.</summary>
+    public partial class fmtreeView : UnifiedWindowForm {
+        public BtnClick BtnClick {
             get;
             private set;
         } = BtnClick.noClick;
-        public bool IsChecked
-        {
+        public bool IsChecked {
             get;
             private set;
         } = false;
-        public bool GetIsChecked()
-        {
+        public bool GetIsChecked() {
             return IsChecked;
         }
-        public fmtreeView()
-        {
+        public fmtreeView() {
             InitializeComponent();
         }
 
-        private void fmtreeView_Load(object sender, EventArgs e)
-        {
+        private void fmtreeView_Load(object sender, EventArgs e) {
             btnOk.Click += BtnOk_Click;
         }
 
-        private void BtnOk_Click(object sender, EventArgs e)
-        {
+        private void BtnOk_Click(object sender, EventArgs e) {
             BtnClick = BtnClick.ok;
             this.Close();
         }
 
-        public BtnClick GetBtnClick()
-        {
+        public BtnClick GetBtnClick() {
             return BtnClick;
         }
-        public TreeView GetTreeView()
-        {
+        public TreeView GetTreeView() {
             return treeView1;
         }
 

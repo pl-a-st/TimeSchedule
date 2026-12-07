@@ -24,7 +24,7 @@ namespace time_schedule
         Change,
         ChangeToSelectTasks
     }
-    public partial class fmAddChangeTask : StyledWindowForm
+    public partial class fmAddChangeTask : UnifiedWindowForm
     {
         Task thisTask = new Task();
         private DateTime FinishDateBeforeChange;

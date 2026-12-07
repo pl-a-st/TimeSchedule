@@ -211,7 +211,7 @@ namespace time_schedule
 
         /// <summary>
         /// Подключает общие рамки к штатным полям без изменения их типов, значений и событий.
-        /// Для испытательного режима сохраняет занимаемое полем место в любом контейнере.
+        /// Сохраняет занимаемое полем место в любом поддерживаемом контейнере.
         /// </summary>
         internal static void EnsureInputFrames(Control root)
         {
@@ -221,45 +221,22 @@ namespace time_schedule
             foreach (Control field in fields) EnsureInputFrame(field);
         }
 
-        /// <summary>Подключает рамку без дублирования оформления DateTimePicker.</summary>
+        /// <summary>Подключает общую рамку; специальные режимы нативного поля даты сохраняются.</summary>
+        /// <param name="field">Исходное поле, остающееся владельцем значения и событий.</param>
         internal static void EnsureInputFrame(Control field)
         {
             if (field == null || field.IsDisposed || field.Parent == null ||
-                field.Parent is StyledInputFrame || field.Parent is NumericUpDown || field.FindForm() is Form1) return;
-            if (ThemeApplication.IsStarted && field.FindForm() is StyledWindowForm trial && trial.UseUnifiedInputLayout &&
-                (field is TextBoxBase || field is NumericUpDown || field is ComboBox))
+                field.Parent is StyledInputFrame || field.Parent is NumericUpDown ||
+                field.FindForm() is Form1 || !ThemeBasicControls.IsPilot(field)) return;
+            if (field is TextBoxBase || field is NumericUpDown || field is ComboBox)
             {
                 EnsureUnifiedInputFrame(field);
                 return;
             }
-            if (!field.Visible || field.Dock != DockStyle.None || field.Parent is FlowLayoutPanel ||
-                field.Parent is TableLayoutPanel ||
-                !(field is DateTimePicker || field is ComboBox || field is TextBox ||
-                    field is NumericUpDown)) return;
-            if (field is TextBox && field.FindForm() is StyledWindowForm owner && owner.UseInPlaceTextInputFrames)
-            {
-                EnsureInPlaceFrame(field);
-                return;
-            }
-            // У ComboBox должна быть только одна система оформления. Поверхность
-            // DropDownList рисует StyledComboBoxSkin; свободный ввод оставляем
-            // штатному полю с невмешивающейся в компоновку рамкой.
-            ComboBox combo = field as ComboBox;
-            if (combo != null)
-            {
-                if (combo.DropDownStyle != ComboBoxStyle.DropDownList)
-                    EnsureInPlaceFrame(combo);
-                return;
-            }
-            DateTimePicker picker = field as DateTimePicker;
-            if (picker != null && !picker.ShowCheckBox && !picker.ShowUpDown)
-                return;
-            StyledInputFrame existing;
-            if (inputFrames.TryGetValue(field, out existing)) return;
-            StyledInputFrame frame;
-            if (field is DateTimePicker) frame = new StyledDatePickerFrame((DateTimePicker)field);
-            else if (field is TextBox) frame = new StyledPlainInputFrame((TextBox)field);
-            else frame = new StyledNumericInputFrame((NumericUpDown)field);
+            if (!(field is DateTimePicker picker) || !picker.ShowCheckBox && !picker.ShowUpDown ||
+                !field.Visible || field.Dock != DockStyle.None || field.Parent is FlowLayoutPanel ||
+                field.Parent is TableLayoutPanel || inputFrames.TryGetValue(field, out _)) return;
+            var frame = new StyledDatePickerFrame(picker);
             if (!frame.Attach()) { frame.Dispose(); return; }
             inputFrames.Add(field, frame);
             field.Disposed += InputDisposed;
@@ -272,8 +249,8 @@ namespace time_schedule
             if (field.Parent is ToolStrip || field.Parent.Parent is ToolStrip ||
                 inputFrames.TryGetValue(field, out _)) return;
             StyledInputFrame frame;
-            if (field is TextBoxBase text) frame = new StyledPlainInputFrame(text, true);
-            else if (field is NumericUpDown number) frame = new StyledNumericInputFrame(number, true);
+            if (field is TextBoxBase text) frame = new StyledPlainInputFrame(text);
+            else if (field is NumericUpDown number) frame = new StyledNumericInputFrame(number);
             else frame = new StyledLayoutComboFrame((ComboBox)field);
             if (!frame.Attach()) { frame.Dispose(); return; }
             inputFrames.Add(field, frame);

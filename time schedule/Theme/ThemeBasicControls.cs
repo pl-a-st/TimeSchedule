@@ -19,11 +19,11 @@ namespace time_schedule
             internal bool SpaceDown;
         }
 
-        /// <summary>Ограничивает новое оформление ранее выделенными испытательными окнами.</summary>
+        /// <summary>Проверяет принадлежность контрола окну с единым оформлением в работающем приложении.</summary>
         /// <param name="control">Оформляемый контрол.</param>
         internal static bool IsPilot(Control control)
         {
-            return ThemeApplication.IsStarted && control.FindForm() is StyledWindowForm form && form.UseUnifiedInputLayout;
+            return ThemeApplication.IsStarted && control.FindForm() is StyledWindowForm;
         }
 
         /// <summary>Подключает визуальные свойства базовых контролов после формирования дерева формы.</summary>

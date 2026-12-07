@@ -54,11 +54,9 @@ namespace time_schedule
         {
             try
             {
-                FolderBrowserDialog folderBrowserDialog = new FolderBrowserDialog();
                 if (workWithProject == Statuses.WorkWithProject.NewProject)
                 {
-                    folderBrowserDialog.Description = "Выбирете папку для проекта";
-                    ChooseFolderWritePath(targetFolderName, folderBrowserDialog);
+                    ChooseFolderWritePath(targetFolderName);
                     return;
                 }
 
@@ -397,13 +395,17 @@ namespace time_schedule
                     CloseFailedExcelExport(excelApp, workbook);
             }
         }
-        private static void ChooseFolderWritePath(string targetFolderName, FolderBrowserDialog folderBrowserDialog)
+        /// <summary>Создаёт прежнюю подпапку проекта только после подтверждения родительского каталога.</summary>
+        /// <param name="targetFolderName">Имя подпапки проекта.</param>
+        private static void ChooseFolderWritePath(string targetFolderName)
         {
-            if (folderBrowserDialog.ShowDialog() == DialogResult.OK)
+            using (var dialog = new fmFolderChoice())
             {
-                string folderName = string.Empty;
-                folderName = folderBrowserDialog.SelectedPath + "\\" + targetFolderName;
-                WritePaht(folderName);
+                dialog.Text = "Выберите папку для создания проекта";
+                Form owner = Form.ActiveForm;
+                DialogResult result = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+                if (result == DialogResult.OK)
+                    WritePaht(Path.Combine(dialog.SelectedPath, targetFolderName));
             }
         }
 

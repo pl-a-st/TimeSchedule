@@ -25,16 +25,13 @@ namespace time_schedule
         /// <summary>Высота исходного поля до применения визуального оформления.</summary>
         private int layoutHeight;
 
-        /// <summary>Горизонтальный отступ содержимого в испытательном контракте.</summary>
+        /// <summary>Горизонтальный отступ содержимого в общей оболочке.</summary>
         internal const int ContentInset = 6;
-
-        /// <summary>Разрешает уточнение оформления без изменения ранее принятой оболочки.</summary>
-        protected bool PreservesLayout { get { return preserveLayout; } }
 
         /// <summary>Создаёт общую оболочку вокруг существующего поля.</summary>
         /// <param name="control">Оформляемое поле ввода.</param>
         /// <param name="preserveLayout">Сохранять внешние границы и свойства компоновки.</param>
-        protected StyledInputFrame(Control control, bool preserveLayout = false)
+        protected StyledInputFrame(Control control, bool preserveLayout)
         {
             input = control ?? throw new ArgumentNullException(nameof(control));
             this.preserveLayout = preserveLayout;
@@ -89,7 +86,7 @@ namespace time_schedule
             return true;
         }
 
-        /// <summary>Сохраняет ранее принятый вариант рамки на рабочих формах.</summary>
+        /// <summary>Сохраняет внешнюю рамку специальных нативных режимов DateTimePicker.</summary>
         /// <param name="originalParent">Исходный контейнер.</param>
         /// <param name="originalBounds">Границы поля до оформления.</param>
         /// <param name="originalIndex">Положение поля среди соседних контролов.</param>
@@ -196,14 +193,15 @@ namespace time_schedule
             }
         }
 
-        /// <summary>Центрирует однострочное поле внутри рамки, а многострочному предоставляет всю область.</summary>
+        /// <summary>Центрирует однострочное поле и вписывает поля с заданной в Designer высотой во внутренние границы рамки.</summary>
         private void UpdateInputBounds()
         {
             if (input == null || input.IsDisposed || input.Parent != this) return;
             Padding insets = InputInsets;
             input.Width = Math.Max(1, ClientSize.Width - insets.Left - insets.Right);
             int height = FrameHeight;
-            if (input is TextBoxBase text && (text.Multiline || preserveLayout && !text.AutoSize))
+            if (input is TextBoxBase text && (text.Multiline || preserveLayout && !text.AutoSize) ||
+                preserveLayout && input is NumericUpDown number && !number.AutoSize)
                 input.Height = Math.Max(1, height - insets.Vertical);
             input.Top = preserveLayout && input is TextBoxBase multiline && multiline.Multiline
                 ? insets.Top : Math.Max(insets.Top, (height - input.Height) / 2);
@@ -243,7 +241,7 @@ namespace time_schedule
             UpdateTrialBackground();
         }
 
-        /// <summary>Согласует поверхность числового поля и списка с состоянием доступности в новом режиме.</summary>
+        /// <summary>Согласует поверхность числового поля и списка с состоянием доступности.</summary>
         private void UpdateTrialInputColors()
         {
             if (!preserveLayout || input.IsDisposed || input is TextBoxBase) return;
@@ -302,16 +300,12 @@ namespace time_schedule
     {
         /// <summary>Сохраняемая строка ввода.</summary>
         private readonly TextBoxBase text;
-        /// <summary>Разрешает тематические полосы прокрутки в испытательной оболочке.</summary>
-        private readonly bool themeScroll;
 
         /// <summary>Оформляет существующее текстовое поле любого поддерживаемого типа.</summary>
         /// <param name="control">Оригинальный текстовый контрол.</param>
-        /// <param name="preserveLayout">Использовать новый контракт компоновки и прокрутки.</param>
-        internal StyledPlainInputFrame(TextBoxBase control, bool preserveLayout = false) : base(control, preserveLayout)
+        internal StyledPlainInputFrame(TextBoxBase control) : base(control, true)
         {
             text = control;
-            themeScroll = preserveLayout;
         }
 
         /// <summary>Сохраняет полную высоту многострочной области и отступ до полосы прокрутки.</summary>
@@ -319,7 +313,7 @@ namespace time_schedule
         {
             get
             {
-                if (!PreservesLayout || text == null) return base.InputInsets;
+                if (text == null) return base.InputInsets;
                 if (text is StyledCalendarDateTextBox) return new Padding(2);
                 return text.Multiline ? new Padding(ContentInset, 1, 2, 1) : base.InputInsets;
             }
@@ -329,7 +323,7 @@ namespace time_schedule
         protected override void OnAttached()
         {
             text.BorderStyle = BorderStyle.None;
-            if (themeScroll && text.Multiline) new StyledTextScrollOverlay(text);
+            if (text.Multiline) new StyledTextScrollOverlay(text);
         }
     }
 
@@ -346,14 +340,13 @@ namespace time_schedule
 
         /// <summary>Оформляет существующее числовое поле без изменения его типа и событий.</summary>
         /// <param name="control">Оригинальное числовое поле.</param>
-        /// <param name="preserveLayout">Сохранять внешние границы при компоновке.</param>
-        internal StyledNumericInputFrame(NumericUpDown control, bool preserveLayout = false)
-            : base(control, preserveLayout) { number = control; }
+        internal StyledNumericInputFrame(NumericUpDown control)
+            : base(control, true) { number = control; }
 
         /// <summary>Оставляет небольшой отступ текста от скруглённой левой границы.</summary>
         protected override Padding InputInsets
         {
-            get { return PreservesLayout ? new Padding(ContentInset, 2, 4, 2) : new Padding(6, 2, 2, 2); }
+            get { return new Padding(ContentInset, 2, 4, 2); }
         }
 
         /// <summary>Подключает рамку и стрелки как единый визуальный компонент.</summary>
@@ -435,106 +428,7 @@ namespace time_schedule
     internal sealed class StyledDatePickerFrame : StyledInputFrame
     {
         /// <summary>Оформляет существующее поле даты без его замены.</summary>
-        internal StyledDatePickerFrame(DateTimePicker picker) : base(picker) { }
-    }
-
-    /// <summary>Рамка существующего ComboBox с собственной матовой стрелкой раскрытия.</summary>
-    internal sealed class StyledComboBoxFrame : StyledInputFrame
-    {
-        /// <summary>Оригинальный список с неизменными данными, событиями и клавиатурой.</summary>
-        private readonly ComboBox combo;
-        /// <summary>Кнопка, заменяющая только рисунок стандартной стрелки.</summary>
-        private readonly DropDownGlyph glyph;
-
-        /// <summary>Оформляет существующий список без изменения DropDownStyle.</summary>
-        internal StyledComboBoxFrame(ComboBox control) : base(control)
-        {
-            combo = control;
-            glyph = new DropDownGlyph { TabStop = false, Cursor = Cursors.Hand };
-            glyph.Click += GlyphClick;
-            combo.EnabledChanged += ComboEnabledChanged;
-            glyph.Enabled = combo.Enabled;
-            Controls.Add(glyph);
-        }
-
-        /// <summary>Закрепляет рисунок стрелки поверх штатной области раскрытия.</summary>
-        protected override void OnAttached()
-        {
-            base.OnAttached();
-            UpdateGlyphBounds();
-            glyph.BringToFront();
-        }
-
-        /// <summary>Сохраняет правильное положение стрелки при изменении ширины поля.</summary>
-        protected override void OnResize(EventArgs e)
-        {
-            base.OnResize(e);
-            UpdateGlyphBounds();
-        }
-
-        /// <summary>Размещает стрелку строго внутри исходного ComboBox.</summary>
-        private void UpdateGlyphBounds()
-        {
-            if (combo == null || glyph == null) return;
-            int width = Math.Min(18, Math.Max(0, combo.Width));
-            glyph.SetBounds(combo.Right - width, combo.Top, width, combo.Height);
-        }
-
-        /// <summary>Раскрывает штатный список без изменения порядка выбора или режима ввода.</summary>
-        private void GlyphClick(object sender, EventArgs e)
-        {
-            if (!combo.Enabled) return;
-            combo.Focus();
-            combo.DroppedDown = !combo.DroppedDown;
-        }
-
-        /// <summary>Согласует состояние стрелки с доступностью исходного списка.</summary>
-        private void ComboEnabledChanged(object sender, EventArgs e)
-        {
-            glyph.Enabled = combo.Enabled;
-            glyph.Invalidate();
-        }
-
-        /// <summary>Освобождает обработчики вместе с общей оболочкой.</summary>
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                combo.EnabledChanged -= ComboEnabledChanged;
-                glyph.Click -= GlyphClick;
-            }
-            base.Dispose(disposing);
-        }
-
-        /// <summary>Матовая пиктограмма раскрытия, общая для редактируемых и обычных ComboBox.</summary>
-        private sealed class DropDownGlyph : Control
-        {
-            /// <summary>Создаёт двойную буферизацию для гладкой отрисовки.</summary>
-            internal DropDownGlyph()
-            {
-                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
-                    ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
-                ThemeManager.Changed += ThemeChanged;
-            }
-
-            /// <summary>Рисует небольшую стрелку с матовой подложкой выбранной темы.</summary>
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                ThemePalette palette = ThemeManager.Palette;
-                e.Graphics.Clear(Enabled ? palette.Button : palette.ButtonDisabled);
-                ThemeVisuals.DrawDropDownArrow(e.Graphics, ClientRectangle, Enabled);
-            }
-
-            /// <summary>Обновляет пиктограмму при смене темы.</summary>
-            private void ThemeChanged(object sender, EventArgs e) { Invalidate(); }
-
-            /// <summary>Не удерживает графическую кнопку подпиской после закрытия формы.</summary>
-            protected override void Dispose(bool disposing)
-            {
-                if (disposing) ThemeManager.Changed -= ThemeChanged;
-                base.Dispose(disposing);
-            }
-        }
+        internal StyledDatePickerFrame(DateTimePicker picker) : base(picker, false) { }
     }
 
 #if DEBUG

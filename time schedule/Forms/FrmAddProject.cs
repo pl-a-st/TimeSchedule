@@ -10,7 +10,8 @@ using System.Windows.Forms;
 
 namespace time_schedule
 {
-    public partial class FrmAddProject : StyledWindowForm
+    /// <summary>Редактор проекта с динамической таблицей задач и общей системой оформления.</summary>
+    public partial class FrmAddProject : UnifiedWindowForm
     {
         PoolTasksPanel PoolTasksPanel = new PoolTasksPanel();
         /// <summary>Ширина таблицы при исходной компоновке, не допускающая наложения столбцов.</summary>
@@ -21,25 +22,10 @@ namespace time_schedule
         private Control[] projectActions;
         /// <summary>Горизонтальные координаты правых кнопок при исходной ширине формы.</summary>
         private int[] originalActionLeft;
-        /// <summary>Исключает служебные заголовки колонок из переходов Tab и задаёт порядок рабочих элементов.</summary>
+        /// <summary>Создаёт редактор проекта с компоновкой, заданной в Designer.</summary>
         public FrmAddProject()
         {
             InitializeComponent();
-            comboBox1.TabIndex = 0;
-            txtProjectName.TabIndex = 1;
-            dateTimePicker1.TabIndex = 2;
-            pnlMain.TabIndex = 3;
-            butAddTask.TabIndex = 4;
-            butDelete.TabIndex = 5;
-            butUplift.TabIndex = 6;
-            butDown.TabIndex = 7;
-
-            foreach (Button header in new Button[]
-            {
-                butNum, butTaskName, butDateStart, butDateFinish,
-                butWorkDaysCount, button1, button2
-            })
-                header.TabStop = false;
         }
 
         private void butAddTask_Click(object sender, EventArgs e)
@@ -155,9 +141,6 @@ namespace time_schedule
             originalTasksPanelWidth = pnlMain.Width;
             projectActions = new Control[] { butAddTask, butDelete, butUplift, butDown };
             originalActionLeft = projectActions.Select(action => action.Left).ToArray();
-            pnlMain.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
-            foreach (Control action in projectActions)
-                action.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
             content.AutoScrollMinSize = new Size(originalWorkspaceWidth, 0);
             content.AutoScroll = true;

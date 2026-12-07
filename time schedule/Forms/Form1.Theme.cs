@@ -23,14 +23,14 @@ namespace time_schedule
         private Font mainThemeFont;
         /// <summary>Шрифт полной даты и дня недели, читаемый при стандартной ширине столбца.</summary>
         private Font calendarDateFont;
-        /// <summary>Шрифт даты нижней навигации с сохранённым согласованным размером.</summary>
-        private Font mainToolbarDateFont;
         /// <summary>Высота визуальных элементов нижней панели команд.</summary>
         private const int MainToolbarControlHeight = 34;
-        /// <summary>Краевой пиксель, учитываемый при отрисовке правой и нижней границ кнопки.</summary>
+        /// <summary>Отступ верхней границы нижних команд от нижнего края рабочей области.</summary>
+        private const int MainToolbarBottomOffset = 56;
+        /// <summary>Расстояние от верхней границы команд до разделительной линии.</summary>
+        private const int MainToolbarSeparatorGap = 15;
+        /// <summary>Краевой пиксель, учитываемый при отрисовке правой границы кнопки.</summary>
         private const int ProjectButtonPaintInset = 1;
-        /// <summary>Смещение календарного блока, создающее воздух слева и сверху.</summary>
-        private const int CalendarWorkspaceOffset = 12;
         /// <summary>Минимальный отступ календарной области от правого края рабочей панели.</summary>
         private const int CalendarWorkspaceRightMargin = 16;
         /// <summary>Дополнительный воздух справа, когда вертикальной полосы прокрутки нет.</summary>
@@ -61,9 +61,6 @@ namespace time_schedule
             finally { mainThemeInitializing = false; }
             mainThemeFont = (Font)Control.DefaultFont.Clone();
             calendarDateFont = new Font(Control.DefaultFont.FontFamily, 8f, FontStyle.Regular, GraphicsUnit.Point);
-            mainToolbarDateFont = new Font(Control.DefaultFont.FontFamily, 9f, FontStyle.Regular, GraphicsUnit.Point);
-            dateTimePicker1.Font = mainToolbarDateFont;
-            dateTimePicker1.Width = Math.Max(dateTimePicker1.Width, 220);
             mainToolbarSeparator = new Panel { Height = 1, TabStop = false };
             plMain.Parent.Controls.Add(mainToolbarSeparator);
             mainCalendarGridEndLine = new Panel { Height = 1, TabStop = false, Enabled = false };
@@ -77,28 +74,12 @@ namespace time_schedule
             mainCalendarHeaderEdge = new Panel { TabStop = false, Enabled = false };
             plMain.Parent.Controls.Add(mainCalendarHeaderEdge);
             Font = mainThemeFont;
-            InsetMainCalendarWorkspace();
             themeMenuItem = new ToolStripMenuItem("Тёмная тема") { Visible = false };
             themeMenuItem.Click += ToggleMainTheme;
             menuStrip1.Items.Add(themeMenuItem);
-            foreach (ButtonForShedule button in new[]
-            {
-                button1, button2, btnSetings, minusFiveDay, addFiveDays, bTnToDay, NewRefresh, btnNewTask
-            })
-            {
-                button.UseTheme = true;
-                button.Font = mainThemeFont;
-                button.FlatStyle = FlatStyle.Flat;
-                button.FlatAppearance.BorderSize = 0;
-            }
-            button1.ThemeSquareCorners = true;
-            button1.Paint += PaintMainProjectHeaderEdge;
-            btnSetings.ThemeSquareCorners = true;
-            bTnToDay.ThemeAccent = true;
             menuStrip1.Font = mainThemeFont;
-            cBxSeetingsProjects.DrawMode = DrawMode.OwnerDrawFixed;
-            cBxSeetingsProjects.DrawItem += ThemeControlStyler.DrawComboItem;
-            InitializeMainMenuComboTheme();
+            ThemeControlStyler.EnableComboList(cBxSeetingsProjects);
+            cBxShowTask.ApplyTheme();
             ThemeManager.Changed += MainThemeChanged;
             Disposed += MainThemeDisposed;
             plMain.Parent.Resize += MainToolbarResized;
@@ -111,109 +92,21 @@ namespace time_schedule
             Shown += MainThemeShown;
             CenterMainToolbar();
             ApplyMainTheme();
-        }
-
-        /// <summary>Сдвигает существующие части календаря без переподчинения контролов и потери якорей.</summary>
-        private void InsetMainCalendarWorkspace()
-        {
-            Control host = plMain.Parent;
-            if (host == null || !ReferenceEquals(host, plForDate.Parent) ||
-                !ReferenceEquals(host, plPersonButton.Parent) ||
-                !ReferenceEquals(host, btnSetings.Parent) ||
-                !ReferenceEquals(host, button1.Parent)) return;
-
-            host.SuspendLayout();
-            try
-            {
-                int offset = CalendarWorkspaceOffset;
-                int additionalWidth = Math.Min(offset,
-                    Math.Max(0, host.ClientSize.Width - plMain.Right - CalendarWorkspaceRightMargin));
-                plMain.SetBounds(plMain.Left + offset, plMain.Top + offset,
-                    Math.Max(1, plMain.Width - offset + additionalWidth),
-                    Math.Max(1, plMain.Height - offset));
-                plForDate.SetBounds(plForDate.Left + offset, plForDate.Top + offset,
-                    plMain.Width, plForDate.Height);
-                plPersonButton.SetBounds(plPersonButton.Left + offset,
-                    plPersonButton.Top + offset, plPersonButton.Width,
-                    Math.Max(1, plPersonButton.Height - offset));
-                button1.Location = new Point(button1.Left + offset, button1.Top + offset);
-                btnSetings.Location = new Point(btnSetings.Left + offset, btnSetings.Top + offset);
-                cBxSeetingsProjects.Location = new Point(
-                    cBxSeetingsProjects.Left + offset, cBxSeetingsProjects.Top + offset);
-                lblProjects.Location = new Point(lblProjects.Left + offset, lblProjects.Top + offset);
-            }
-            finally { host.ResumeLayout(true); }
-        }
-
-        /// <summary>
-        /// Оформляет фильтр задач как обычный тематический список внутри панели,
-        /// совместимой с ToolStripControlHost и исходным обработчиком выбора.
-        /// </summary>
-        private void InitializeMainMenuComboTheme()
-        {
-            cBxShowTask.FlatStyle = FlatStyle.Flat;
-            cBxShowTask.AutoSize = false;
-            cBxShowTask.Width = 158;
-            cBxShowTask.Margin = new Padding(8, 3, 8, 5);
-            cBxShowTask.ApplyTheme();
+            button1.Paint += PaintMainProjectHeaderEdge;
         }
 
         /// <summary>Завершает выравнивание после появления формы и её элементов.</summary>
         private void MainThemeShown(object sender, EventArgs e)
         {
-            RestoreMainInput(cBxSeetingsProjects);
-            RestoreMainInput(dateTimePicker1);
             AlignMainProjectRow();
             CenterMainToolbar();
+            FitMainCalendarToPeople();
             ThemeControlStyler.EnsureInPlaceFrame(cBxSeetingsProjects);
             ThemeControlStyler.SetComboPopupPreparation(cBxSeetingsProjects,
                 () => cBxSeetingsProjects_DropDown(cBxSeetingsProjects, EventArgs.Empty));
             ThemeControlStyler.EnsurePanelScrollBars(plMain);
             UpdateMainCalendarGridEndLine();
             ThemeControlStyler.EnsureInputSkins(dateTimePicker1);
-            ThemeControlStyler.SetDatePickerVisualHeight(dateTimePicker1, MainToolbarControlHeight);
-        }
-
-        /// <summary>
-        /// Возвращает исходное поле в рабочий контейнер главной формы, если ранее
-        /// установленная декоративная оболочка нарушила его отображение.
-        /// </summary>
-        /// <param name="field">Штатное поле выбора проекта или даты.</param>
-        private void RestoreMainInput(Control field)
-        {
-            Control content = plMain.Parent;
-            if (content == null || field == null || field.IsDisposed) return;
-            Control previousParent = field.Parent;
-#if DEBUG
-            System.Diagnostics.Debug.WriteLine("TS-04 MainInput before: " + field.Name +
-                ", parent=" + (previousParent == null ? "null" : previousParent.GetType().Name) +
-                ", visible=" + field.Visible + ", bounds=" + field.Bounds);
-#endif
-            if (!ReferenceEquals(previousParent, content))
-            {
-                Point location = previousParent == null
-                    ? field.Location : content.PointToClient(field.PointToScreen(Point.Empty));
-                content.Controls.Add(field);
-                field.Location = location;
-                StyledInputFrame frame = previousParent as StyledInputFrame;
-                if (frame != null) frame.Dispose();
-            }
-            field.Anchor = ReferenceEquals(field, dateTimePicker1) ? AnchorStyles.Bottom :
-                AnchorStyles.Top | AnchorStyles.Left;
-            field.Visible = true;
-            field.BringToFront();
-            if (ReferenceEquals(field, cBxSeetingsProjects))
-            {
-                field.Location = new Point(btnSetings.Right + 3,
-                    Math.Max(menuStrip1.Bottom + 3, btnSetings.Top +
-                        (btnSetings.Height - field.Height) / 2));
-                menuStrip1.BringToFront();
-            }
-#if DEBUG
-            System.Diagnostics.Debug.WriteLine("TS-04 MainInput after: " + field.Name +
-                ", parent=" + field.Parent.GetType().Name +
-                ", visible=" + field.Visible + ", bounds=" + field.Bounds);
-#endif
         }
 
         /// <summary>Обновляет расположение команд при изменении рабочей области.</summary>
@@ -226,8 +119,8 @@ namespace time_schedule
 
         /// <summary>
         /// Определяет видимую высоту сетки по строкам исполнителей, ограничивая её
-        /// нижней панелью. Поддерживает более свободный правый край при отсутствии
-        /// вертикальной полосы, не меняя модель задач или прокрутку.
+        /// нижней панелью независимо от того, была ли она уже показана. Поддерживает
+        /// более свободный правый край при отсутствии вертикальной полосы.
         /// </summary>
         private void FitMainCalendarToPeople()
         {
@@ -241,9 +134,9 @@ namespace time_schedule
             host.SuspendLayout();
             try
             {
-                int maxBottom = mainToolbarSeparator != null && !mainToolbarSeparator.IsDisposed
-                    ? mainToolbarSeparator.Top - CalendarToolbarGap
-                    : host.ClientSize.Height - 110;
+                int separatorTop = Math.Max(0,
+                    host.ClientSize.Height - MainToolbarBottomOffset - MainToolbarSeparatorGap);
+                int maxBottom = separatorTop - CalendarToolbarGap;
                 int availableHeight = Math.Max(1, maxBottom - plMain.Top);
                 int scrollHeight = SystemInformation.HorizontalScrollBarHeight;
                 int contentHeight = Math.Max(Constants.ROW_HIGHT, pBForLine.Height);
@@ -280,7 +173,7 @@ namespace time_schedule
             int projectWidth = Math.Max(1, GetPersonButtonWith()) + ProjectButtonPaintInset;
             int projectTop = Math.Max(0, plForDate.Top - 1);
             int projectHeight = Math.Max(1, plPersonButton.Top - projectTop -
-                Constants.MIN_ROW_HIGHT + ProjectButtonPaintInset);
+                Constants.MIN_ROW_HIGHT);
             Rectangle projectBounds = new Rectangle(plPersonButton.Left, projectTop, projectWidth, projectHeight);
             if (button1.Bounds != projectBounds) button1.Bounds = projectBounds;
             int top = btnSetings.Top + (btnSetings.Height - cBxSeetingsProjects.Height) / 2;
@@ -383,19 +276,18 @@ namespace time_schedule
             }
             if (count == 0) return;
             int x = Math.Max(8, (host.ClientSize.Width - totalWidth - gap * (count - 1)) / 2);
-            int y = host.ClientSize.Height - 56;
+            int y = host.ClientSize.Height - MainToolbarBottomOffset;
             int groupLeft = x;
             foreach (Control control in commands)
             {
                 if (!control.Visible) continue;
-                int height = control is ButtonForShedule ? buttonHeight : control.Height;
-                control.SetBounds(x, y + (buttonHeight - height) / 2, control.Width, height);
+                control.Location = new Point(x, y + (buttonHeight - control.Height) / 2);
                 x += control.Width + gap;
             }
             if (mainToolbarSeparator != null && !mainToolbarSeparator.IsDisposed)
             {
                 int right = x - gap;
-                Rectangle line = new Rectangle(groupLeft, Math.Max(0, y - 15),
+                Rectangle line = new Rectangle(groupLeft, Math.Max(0, y - MainToolbarSeparatorGap),
                     Math.Max(0, Math.Min(right, host.ClientSize.Width - 8) - groupLeft), 1);
                 if (mainToolbarSeparator.Bounds != line) mainToolbarSeparator.Bounds = line;
                 mainToolbarSeparator.BringToFront();
@@ -434,7 +326,6 @@ namespace time_schedule
             menuStrip1.ForeColor = palette.Text;
             MainThemeMenuRenderer menuRenderer = new MainThemeMenuRenderer(palette, true);
             menuStrip1.Renderer = menuRenderer;
-            menuStrip1.Padding = new Padding(5, 1, 5, 1);
             menuStrip1.Invalidate();
             foreach (ToolStripItem item in menuStrip1.Items)
                 ApplyMenuItemColors(item, palette, menuRenderer);
@@ -450,22 +341,13 @@ namespace time_schedule
             plForDate.BackColor = palette.Surface;
             ApplyCalendarTheme();
             UpdateMainCalendarGridEndLine();
+            ThemeControlStyler.Apply(cBxSeetingsProjects, null);
+            ThemeControlStyler.Apply(dateTimePicker1, null);
             lblProjects.ForeColor = palette.Text;
-            cBxSeetingsProjects.BackColor = palette.Surface;
-            cBxSeetingsProjects.ForeColor = palette.Text;
-            cBxSeetingsProjects.Invalidate();
-            dateTimePicker1.CalendarForeColor = palette.Text;
-            dateTimePicker1.CalendarMonthBackground = palette.Surface;
-            dateTimePicker1.CalendarTitleBackColor = palette.Button;
-            dateTimePicker1.CalendarTitleForeColor = palette.Text;
-            dateTimePicker1.CalendarTrailingForeColor = palette.MutedText;
-            dateTimePicker1.ForeColor = palette.Text;
-            dateTimePicker1.BackColor = palette.Surface;
-            dateTimePicker1.Invalidate();
             foreach (ButtonForShedule button in new[]
             {
                 button1, button2, btnSetings, minusFiveDay, addFiveDays, bTnToDay, NewRefresh, btnNewTask
-            }) button.Invalidate();
+            }) ThemeControlStyler.Apply(button, mainThemeFont);
             menuStrip1.Invalidate();
         }
 
@@ -634,7 +516,6 @@ namespace time_schedule
         {
             ThemeManager.Changed -= MainThemeChanged;
             themeMenuItem.Click -= ToggleMainTheme;
-            cBxSeetingsProjects.DrawItem -= ThemeControlStyler.DrawComboItem;
             if (plMain.Parent != null)
             {
                 plMain.Parent.Resize -= MainToolbarResized;
@@ -648,7 +529,6 @@ namespace time_schedule
             btnNewTask.VisibleChanged -= MainToolbarVisibilityChanged;
             Shown -= MainThemeShown;
             calendarDateFont.Dispose();
-            mainToolbarDateFont.Dispose();
             mainThemeFont.Dispose();
         }
 

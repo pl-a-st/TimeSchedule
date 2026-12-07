@@ -68,7 +68,7 @@ namespace time_schedule
                 bool frameAlreadyRemoved = FormBorderStyle == FormBorderStyle.None;
                 FormBorderStyle = FormBorderStyle.None;
                 if (frameAlreadyRemoved && IsHandleCreated) UpdateStyles();
-                if (UseUnifiedInputLayout && WindowState == FormWindowState.Normal)
+                if (WindowState == FormWindowState.Normal)
                     Size = contentSize;
                 else
                     ClientSize = contentSize;
@@ -92,16 +92,30 @@ namespace time_schedule
         /// <summary>Оформлять ли стандартные элементы автоматически при открытии окна.</summary>
         protected virtual bool AutoThemeStandardControls { get { return true; } }
 
-        /// <summary>Включает пилотное оформление текстовых полей без изменения их родителя и размеров.</summary>
-        internal virtual bool UseInPlaceTextInputFrames { get { return false; } }
-
-        /// <summary>Определяет использование единого пула; прежний режим сохраняется до переноса существующих окон.</summary>
-        internal virtual bool UseUnifiedInputLayout { get { return false; } }
-
         /// <summary>Коллекция рабочих контролов независимо от размещения общего заголовка.</summary>
         protected Control.ControlCollection WindowContentControls
         {
             get { return clientContent != null ? clientContent.Controls : Controls; }
+        }
+
+        /// <summary>Формирует рабочую рамку и начальную позицию до первого показа окна.</summary>
+        /// <param name="value">Запрашиваемая видимость окна.</param>
+        protected override void SetVisibleCore(bool value)
+        {
+            if (value && titleBar == null && ThemeApplication.IsStarted && !IsDisposed && !Disposing)
+            {
+                if (AutoPlaceClientContent)
+                    PlaceClientContentBelowTitleBar();
+                else
+                    EnsureWindowChrome();
+
+                if (WindowState == FormWindowState.Normal)
+                {
+                    if (StartPosition == FormStartPosition.CenterParent) CenterToParent();
+                    else if (StartPosition == FormStartPosition.CenterScreen) CenterToScreen();
+                }
+            }
+            base.SetVisibleCore(value);
         }
 
         /// <summary>Подключает оформление после формирования содержимого до прикладных обработчиков Load.</summary>
@@ -132,7 +146,7 @@ namespace time_schedule
             if (AutoThemeStandardControls)
                 ObserveThemeContainers(this);
 #if DEBUG
-            if (UseUnifiedInputLayout && clientContent != null)
+            if (clientContent != null)
                 System.Diagnostics.Debug.WriteLine("TS-04 window shown: " + Name +
                     "; actualClient=" + ClientSize + "; content=" + clientContent.Bounds);
 #endif
@@ -184,7 +198,7 @@ namespace time_schedule
                 added is StyledNumericSpinner || added is StyledTreeViewOverlay ||
                 added is StyledPanelScrollBar || added is StyledPanelScrollCorner ||
                 added is StyledTextScrollOverlay || added is StyledTitleBar) return;
-            if (UseUnifiedInputLayout && IsHandleCreated)
+            if (IsHandleCreated)
             {
                 BeginInvoke(new MethodInvoker(() => ApplyUnifiedAddedControlTheme(added)));
                 return;
@@ -213,7 +227,7 @@ namespace time_schedule
         private void ApplyAddedControlTheme(Control added)
         {
             if (added.IsDisposed || IsDisposed || Disposing || applyingAddedControlTheme ||
-                UseUnifiedInputLayout && !ReferenceEquals(added.FindForm(), this)) return;
+                !ReferenceEquals(added.FindForm(), this)) return;
             applyingAddedControlTheme = true;
             try
             {
@@ -325,7 +339,7 @@ namespace time_schedule
         protected void PlaceClientContentBelowTitleBar()
         {
             if (!ThemeApplication.IsStarted || clientContent != null || IsDisposed || Disposing) return;
-            bool preserveGeometry = UseUnifiedInputLayout && WindowState == FormWindowState.Normal;
+            bool preserveGeometry = WindowState == FormWindowState.Normal;
             Size originalClientSize = ClientSize;
             Padding originalPadding = Padding;
             Dictionary<Control, Rectangle> originalBounds = preserveGeometry ? CaptureClientControlBounds() : null;
@@ -407,7 +421,7 @@ namespace time_schedule
         /// <param name="contentSize">Клиентская область исходной формы до добавления заголовка.</param>
         /// <param name="preserveGeometry">Сохранять размер рабочей области с учётом собственной рамки.</param>
         /// <remarks>WM_NCCALCSIZE делает всю внешнюю область окна клиентской, поэтому Size не добавляет штатную рамку повторно.
-        /// Прежний расчёт сохранён для существующих форм до их индивидуальной миграции.</remarks>
+        /// Для развёрнутого окна используется клиентская область, определяемая состоянием окна.</remarks>
         private void SetInitialWindowSize(Size contentSize, bool preserveGeometry)
         {
             if (preserveGeometry)

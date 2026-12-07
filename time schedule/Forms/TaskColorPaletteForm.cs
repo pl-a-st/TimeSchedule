@@ -10,7 +10,7 @@ namespace time_schedule
     /// Выбирает исходный цвет задачи из семейств и ступеней насыщенности,
     /// не изменяя модель задачи и глобальный цвет до подтверждения выбора.
     /// </summary>
-    internal sealed class TaskColorPaletteForm : StyledWindowForm
+    internal sealed class TaskColorPaletteForm : UnifiedWindowForm
     {
         /// <summary>Названия девяти утверждённых цветовых семейств отображения задач.</summary>
         private static readonly string[] familyNames =
@@ -109,8 +109,9 @@ namespace time_schedule
                 ? Screen.FromControl(owner).WorkingArea
                 : Screen.FromPoint(Cursor.Position).WorkingArea;
             Rectangle anchor = owner != null && !owner.IsDisposed ? owner.Bounds : work;
-            int finalWidth = ClientSize.Width;
-            int finalHeight = ClientSize.Height + WindowChromeHeight;
+            int frameInset = 2;
+            int finalWidth = ClientSize.Width + frameInset;
+            int finalHeight = ClientSize.Height + WindowChromeHeight + frameInset;
             int x = anchor.Left + (anchor.Width - finalWidth) / 2;
             int y = anchor.Top + (anchor.Height - finalHeight) / 2;
             Location = new Point(
@@ -344,6 +345,14 @@ namespace time_schedule
                 TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
 
+        /// <summary>Подключает общие кнопки после формирования рабочего контейнера окна.</summary>
+        /// <param name="e">Данные события загрузки.</param>
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            ApplyPaletteTheme();
+        }
+
         /// <summary>Поддерживает переключение тем без сброса выбранного оттенка.</summary>
         private void PaletteThemeChanged(object sender, EventArgs e) { ApplyPaletteTheme(); }
 
@@ -358,6 +367,7 @@ namespace time_schedule
             foreach (StyledButton button in new[] { selectButton, cancelButton, customButton })
             {
                 button.IsAccent = button == selectButton;
+                if (ThemeBasicControls.IsPilot(button)) ThemeControlStyler.Apply(button, null);
                 button.Invalidate();
             }
             RefreshSelection();

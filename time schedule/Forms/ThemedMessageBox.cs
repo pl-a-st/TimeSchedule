@@ -96,7 +96,7 @@ namespace time_schedule
     }
 
     /// <summary>Общий модальный диалог с адаптивным размером и кнопками в палитре приложения.</summary>
-    internal sealed class ThemedMessageDialog : StyledWindowForm
+    internal sealed class ThemedMessageDialog : UnifiedWindowForm
     {
         /// <summary>Поле прокручиваемого текста сообщения.</summary>
         private readonly Panel messageViewport;
@@ -193,7 +193,6 @@ namespace time_schedule
             if (cancelAction != null) CancelButton = cancelAction;
             Controls.Add(footer);
 
-            ThemeManager.Changed += DialogThemeChanged;
             Disposed += DialogDisposed;
         }
 
@@ -295,6 +294,16 @@ namespace time_schedule
                     ? Color.FromArgb(255, 190, 104) : Color.FromArgb(159, 89, 34);
             else
                 messageSymbol.ForeColor = ThemeManager.Palette.Focus;
+        }
+
+        /// <summary>Регистрирует смысловые цвета после подписок общего оформления окна и его контейнера.</summary>
+        /// <param name="e">Данные события загрузки.</param>
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            ThemeManager.Changed -= DialogThemeChanged;
+            ThemeManager.Changed += DialogThemeChanged;
+            ApplyDialogAccent();
         }
 
         /// <summary>Обновляет декоративные цвета при смене темы.</summary>

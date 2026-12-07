@@ -6,7 +6,7 @@ using System.Windows.Forms;
 namespace time_schedule
 {
     /// <summary>Изолированная проверка повторного использования темы на стандартных WinForms-полях.</summary>
-    internal sealed class ThemePreviewForm : StyledWindowForm
+    internal sealed class ThemePreviewForm : UnifiedWindowForm
     {
         /// <summary>Текущая выбранная тема.</summary>
         private readonly Label themeTitle;
@@ -52,7 +52,7 @@ namespace time_schedule
             Controls.Add(button);
         }
 
-        /// <summary>Создаёт стандартные поля, которые оформляет базовый StyledWindowForm.</summary>
+        /// <summary>Создаёт стандартные поля, которые оформляет базовый UnifiedWindowForm.</summary>
         private void AddStandardControls()
         {
             AddLabel("Текстовое поле", 25, 116, 210);

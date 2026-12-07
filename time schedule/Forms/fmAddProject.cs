@@ -30,27 +30,21 @@ namespace time_schedule
         }
         public ChoiceIsMade ChoiceIsMade
         { get; private set; } = ChoiceIsMade.no;
+        /// <summary>Выбирает каталог существующего проекта и закрывает форму только после подтверждения.</summary>
         private void button1_Click(object sender, EventArgs e)
         {
-            if (tBxNameProject.Text=="")
+            if (tBxNameProject.Text == "")
             {
-                
-                ThemedMessageBox.Show("Не указано условное обозначение проекта.");
+                ThemedMessageBox.Show(this, "Не указано условное обозначение проекта.");
                 return;
             }
-            string folderName = string.Empty;
-            
-            FolderBrowserDialog folderBrowserDialog = new FolderBrowserDialog();
-            folderBrowserDialog.Description = "Выберите папку проекта.";
-
-            if (folderBrowserDialog.ShowDialog() == DialogResult.OK)
+            using (var dialog = new fmFolderChoice())
             {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                Project = new Project(tBxNameProject.Text, dialog.SelectedPath);
                 ChoiceIsMade = ChoiceIsMade.yes;
-                folderName = folderBrowserDialog.SelectedPath;
-                Project = new Project(tBxNameProject.Text, folderName);
-                this.Close();
+                Close();
             }
-            
         }
 
         private void Cancel_Click(object sender, EventArgs e)

@@ -178,6 +178,8 @@ namespace time_schedule
                 Selected?.Invoke();
             }
         }
+        /// <summary>Размещает поля строки в фиксированных столбцах с учётом высоты визуальных рамок.</summary>
+        /// <param name="controls">Поля строки в порядке столбцов.</param>
         private void SetLocationForControls(Control[] controls)
         {
             for (int i = 0; i < controls.Length; i++)
@@ -189,11 +191,13 @@ namespace time_schedule
                 }
                 controls[i].Location = new Point(
                x: controls[i - 1].Location.X + controls[i - 1].Width + PaddingX,
-               y: PaddingY
+               y: controls[i] is TextBoxBase || controls[i] is NumericUpDown
+                   ? (PnlForTask.Height - controls[i].Height) / 2 : PaddingY
                );
             }
             PnlForTask.Width = controls[controls.Length - 1].Location.X + controls[controls.Length - 1].Width + 2 * PaddingX;
         }
+        /// <summary>Задаёт размеры столбцов и внешнюю высоту рамок без увеличения шага строк таблицы.</summary>
         private void SetSizeForControls()
         {
             PnlForTask.Height = TxtTaskName.Height + 2 * PaddingY;
@@ -205,6 +209,10 @@ namespace time_schedule
             DateFinish.Width = DateFinish.Width * 2 / 3;
             NudWorckworkingDaysCount.Width = 70;
             NudTaskAfter.Width = 45;
+            TxtTaskName.AutoSize = false;
+            NudWorckworkingDaysCount.AutoSize = false;
+            NudTaskAfter.AutoSize = false;
+            TxtTaskName.Height = NudWorckworkingDaysCount.Height = NudTaskAfter.Height = 24;
         }
         private void SetParametersForControls()
         {

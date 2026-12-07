@@ -218,6 +218,12 @@
     <Compile Include="Forms\fmProjectTree.Designer.cs">
       <DependentUpon>fmProjectTree.cs</DependentUpon>
     </Compile>
+    <Compile Include="Forms\fmFolderChoice.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\fmFolderChoice.Designer.cs">
+      <DependentUpon>fmFolderChoice.cs</DependentUpon>
+    </Compile>
     <Compile Include="Forms\fmAddProject.cs">
       <SubType>Form</SubType>
     </Compile>
@@ -335,6 +341,9 @@
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\fmProjectTree.resx">
       <DependentUpon>fmProjectTree.cs</DependentUpon>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Forms\fmFolderChoice.resx">
+      <DependentUpon>fmFolderChoice.cs</DependentUpon>
     </EmbeddedResource>
     <EmbeddedResource Include="Forms\fmAddProject.resx">
       <DependentUpon>fmAddProject.cs</DependentUpon>

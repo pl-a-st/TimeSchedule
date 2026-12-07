@@ -51,56 +51,54 @@ namespace time_schedule
             // 
             // butAddTask
             // 
-            this.butAddTask.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.butAddTask.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
             this.butAddTask.Location = new System.Drawing.Point(1109, 115);
             this.butAddTask.Name = "butAddTask";
             this.butAddTask.Size = new System.Drawing.Size(110, 31);
-            this.butAddTask.TabIndex = 1;
+            this.butAddTask.TabIndex = 4;
             this.butAddTask.Text = "Добавить задачу";
             this.butAddTask.UseVisualStyleBackColor = true;
             this.butAddTask.Click += new System.EventHandler(this.butAddTask_Click);
             // 
             // pnlMain
             // 
-            this.pnlMain.Anchor = ((System.Windows.Forms.AnchorStyles)((((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) 
-            | System.Windows.Forms.AnchorStyles.Left) 
-            | System.Windows.Forms.AnchorStyles.Right)));
+            this.pnlMain.Anchor = ((System.Windows.Forms.AnchorStyles)(((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Bottom) | System.Windows.Forms.AnchorStyles.Left)));
             this.pnlMain.AutoScroll = true;
             this.pnlMain.BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle;
             this.pnlMain.Location = new System.Drawing.Point(19, 117);
             this.pnlMain.Name = "pnlMain";
             this.pnlMain.Size = new System.Drawing.Size(1047, 660);
-            this.pnlMain.TabIndex = 2;
+            this.pnlMain.TabIndex = 3;
             // 
             // butDelete
             // 
-            this.butDelete.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.butDelete.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
             this.butDelete.Location = new System.Drawing.Point(1109, 152);
             this.butDelete.Name = "butDelete";
             this.butDelete.Size = new System.Drawing.Size(110, 31);
-            this.butDelete.TabIndex = 1;
+            this.butDelete.TabIndex = 5;
             this.butDelete.Text = "Удалить задачу";
             this.butDelete.UseVisualStyleBackColor = true;
             this.butDelete.Click += new System.EventHandler(this.butDelete_Click);
             // 
             // butUplift
             // 
-            this.butUplift.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.butUplift.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
             this.butUplift.Location = new System.Drawing.Point(1072, 409);
             this.butUplift.Name = "butUplift";
             this.butUplift.Size = new System.Drawing.Size(29, 23);
-            this.butUplift.TabIndex = 3;
+            this.butUplift.TabIndex = 6;
             this.butUplift.Text = "▲";
             this.butUplift.UseVisualStyleBackColor = true;
             this.butUplift.Click += new System.EventHandler(this.butUplift_Click);
             // 
             // butDown
             // 
-            this.butDown.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Right)));
+            this.butDown.Anchor = ((System.Windows.Forms.AnchorStyles)((System.Windows.Forms.AnchorStyles.Top | System.Windows.Forms.AnchorStyles.Left)));
             this.butDown.Location = new System.Drawing.Point(1072, 464);
             this.butDown.Name = "butDown";
             this.butDown.Size = new System.Drawing.Size(29, 23);
-            this.butDown.TabIndex = 3;
+            this.butDown.TabIndex = 7;
             this.butDown.Text = "▼";
             this.butDown.UseVisualStyleBackColor = true;
             this.butDown.Click += new System.EventHandler(this.butDown_Click);
@@ -110,6 +108,7 @@ namespace time_schedule
             this.butNum.Location = new System.Drawing.Point(17, 89);
             this.butNum.Name = "butNum";
             this.butNum.Size = new System.Drawing.Size(40, 23);
+            this.butNum.TabStop = false;
             this.butNum.TabIndex = 4;
             this.butNum.Text = "№";
             this.butNum.UseVisualStyleBackColor = true;
@@ -119,6 +118,7 @@ namespace time_schedule
             this.butTaskName.Location = new System.Drawing.Point(60, 89);
             this.butTaskName.Name = "butTaskName";
             this.butTaskName.Size = new System.Drawing.Size(400, 23);
+            this.butTaskName.TabStop = false;
             this.butTaskName.TabIndex = 4;
             this.butTaskName.Text = "Задача";
             this.butTaskName.UseVisualStyleBackColor = true;
@@ -128,6 +128,7 @@ namespace time_schedule
             this.butDateStart.Location = new System.Drawing.Point(462, 89);
             this.butDateStart.Name = "butDateStart";
             this.butDateStart.Size = new System.Drawing.Size(134, 23);
+            this.butDateStart.TabStop = false;
             this.butDateStart.TabIndex = 4;
             this.butDateStart.Text = "Начало";
             this.butDateStart.UseVisualStyleBackColor = true;
@@ -137,6 +138,7 @@ namespace time_schedule
             this.butDateFinish.Location = new System.Drawing.Point(598, 89);
             this.butDateFinish.Name = "butDateFinish";
             this.butDateFinish.Size = new System.Drawing.Size(134, 23);
+            this.butDateFinish.TabStop = false;
             this.butDateFinish.TabIndex = 4;
             this.butDateFinish.Text = "Окончание";
             this.butDateFinish.UseVisualStyleBackColor = true;
@@ -146,6 +148,7 @@ namespace time_schedule
             this.butWorkDaysCount.Location = new System.Drawing.Point(734, 89);
             this.butWorkDaysCount.Name = "butWorkDaysCount";
             this.butWorkDaysCount.Size = new System.Drawing.Size(72, 23);
+            this.butWorkDaysCount.TabStop = false;
             this.butWorkDaysCount.TabIndex = 4;
             this.butWorkDaysCount.Text = "Раб. дни";
             this.butWorkDaysCount.UseVisualStyleBackColor = true;
@@ -155,6 +158,7 @@ namespace time_schedule
             this.button1.Location = new System.Drawing.Point(808, 89);
             this.button1.Name = "button1";
             this.button1.Size = new System.Drawing.Size(200, 23);
+            this.button1.TabStop = false;
             this.button1.TabIndex = 4;
             this.button1.Text = "Исполнитель";
             this.button1.UseVisualStyleBackColor = true;
@@ -164,16 +168,18 @@ namespace time_schedule
             this.button2.Location = new System.Drawing.Point(1010, 89);
             this.button2.Name = "button2";
             this.button2.Size = new System.Drawing.Size(53, 23);
+            this.button2.TabStop = false;
             this.button2.TabIndex = 4;
             this.button2.Text = "После";
             this.button2.UseVisualStyleBackColor = true;
             // 
             // txtProjectName
             // 
-            this.txtProjectName.Location = new System.Drawing.Point(125, 43);
+            this.txtProjectName.AutoSize = false;
+            this.txtProjectName.Location = new System.Drawing.Point(123, 41);
             this.txtProjectName.Name = "txtProjectName";
-            this.txtProjectName.Size = new System.Drawing.Size(681, 20);
-            this.txtProjectName.TabIndex = 5;
+            this.txtProjectName.Size = new System.Drawing.Size(685, 24);
+            this.txtProjectName.TabIndex = 1;
             // 
             // lblProjectName
             // 
@@ -198,7 +204,7 @@ namespace time_schedule
             this.dateTimePicker1.Location = new System.Drawing.Point(921, 43);
             this.dateTimePicker1.Name = "dateTimePicker1";
             this.dateTimePicker1.Size = new System.Drawing.Size(142, 20);
-            this.dateTimePicker1.TabIndex = 8;
+            this.dateTimePicker1.TabIndex = 2;
             // 
             // lblPatern
             // 
@@ -215,7 +221,7 @@ namespace time_schedule
             this.comboBox1.Location = new System.Drawing.Point(125, 12);
             this.comboBox1.Name = "comboBox1";
             this.comboBox1.Size = new System.Drawing.Size(392, 21);
-            this.comboBox1.TabIndex = 10;
+            this.comboBox1.TabIndex = 0;
             // 
             // FrmAddProject
             // 
