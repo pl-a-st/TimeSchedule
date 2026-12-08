@@ -328,6 +328,8 @@ namespace time_schedule
             Rectangle glyph = new Rectangle(bounds.Left + 2, bounds.Top + (bounds.Height - size) / 2, size, size);
             DrawCheck(graphics, glyph, list.GetItemCheckState(index), list.Enabled);
             Rectangle text = Rectangle.FromLTRB(glyph.Right + 5, bounds.Top, bounds.Right - 2, bounds.Bottom);
+            if (list.Tag is TaskFilterKind kind && kind == TaskFilterKind.Color)
+                DrawFilterColor(graphics, list.GetItemText(list.Items[index]), ref text);
             if (text.Width > 0)
                 TextRenderer.DrawText(graphics, list.GetItemText(list.Items[index]), list.Font, text,
                     list.Enabled ? palette.Text : palette.MutedText, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
@@ -335,6 +337,20 @@ namespace time_schedule
                     (list.UseTabStops ? TextFormatFlags.ExpandTabs : (TextFormatFlags)0));
             if (list.Focused && (state & 0x10) != 0)
                 ThemeBasicControls.DrawFocus(graphics, Rectangle.Inflate(bounds, -1, -1), 0, palette.Focus);
+        }
+        /// <summary>Рисует образец фактического RGB перед кодом в фильтре цветов, не меняя выбор.</summary>
+        /// <param name="graphics">Контекст рисования строки.</param>
+        /// <param name="value">Код цвета задачи.</param>
+        /// <param name="text">Оставшаяся область подписи.</param>
+        private static void DrawFilterColor(Graphics graphics, string value, ref Rectangle text)
+        {
+            int rgb;
+            if (value.Length != 7 || value[0] != '#' || text.Width < 30 ||
+                !int.TryParse(value.Substring(1), System.Globalization.NumberStyles.HexNumber, null, out rgb)) return;
+            var sample = new Rectangle(text.X, text.Y + 2, 24, Math.Max(1, text.Height - 4));
+            using (var brush = new SolidBrush(Color.FromArgb(unchecked((int)0xff000000) | rgb))) graphics.FillRectangle(brush, sample);
+            graphics.DrawRectangle(SystemPens.ControlDark, sample);
+            text.X += 29; text.Width -= 29;
         }
     }
 }

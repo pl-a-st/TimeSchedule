@@ -67,6 +67,7 @@ namespace time_schedule
             MessageBoxButtons buttons, MessageBoxIcon icon,
             MessageBoxDefaultButton defaultButton, MessageBoxOptions options)
         {
+            if (Maintenance.ShutdownRequested) return DialogResult.Cancel;
             if (options != (MessageBoxOptions)0 ||
                 !Enum.IsDefined(typeof(MessageBoxButtons), buttons) ||
                 Thread.CurrentThread.GetApartmentState() != ApartmentState.STA)

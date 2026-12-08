@@ -345,6 +345,14 @@ namespace time_schedule
             return File.Exists(path) ? Sha(path) : "absent";
         }
 
+        /// <summary>Строго читает HEAD для определения результата записи; ошибку сети не считает отсутствием.</summary>
+        internal static string PublicationRevision(string legacyFile)
+        {
+            string root = StoreDirectory(legacyFile);
+            ReadHead(root);
+            return Sha(HeadPath(root));
+        }
+
         /// <summary>
         /// Под общей блокировкой находит самый поздний доступный и полностью проверенный
         /// резервный HEAD. Не изменяет файлы и не запускает повторную миграцию.
@@ -464,6 +472,7 @@ namespace time_schedule
                 throw new InvalidDataException(
                     "Найден каталог Tasks.compact без HEAD. Автоматическая миграция отменена; " +
                     "проверьте целостность хранилища и восстановите манифест из резервной копии.");
+            Maintenance.CheckAdmission(Path.GetDirectoryName(Path.GetFullPath(legacyFile)));
             string baseline = LegacyRevision(legacyFile);
             ListTasks old;
             if (File.Exists(legacyFile))
@@ -512,6 +521,11 @@ namespace time_schedule
             return ReadSegments(root, ReadHead(root), true, out sourceHashes);
         }
 
+#if DEBUG
+        /// <summary>Целевая диагностика отказа до (false) или после (true) публикации HEAD в изолированном smoke-тесте.</summary>
+        internal static Action<bool> BatchCommitFaultProbe;
+#endif
+
         /// <summary>Публикует полный снимок в сценариях без исходных отпечатков (например, восстановление).</summary>
         internal static void CommitLocked(string legacyFile, ListTasks changed)
         {
@@ -553,7 +567,13 @@ namespace time_schedule
                 return;
             }
             CreateBackupLocked(legacyFile);
+#if DEBUG
+            BatchCommitFaultProbe?.Invoke(false);
+#endif
             WriteHead(root, next);
+#if DEBUG
+            BatchCommitFaultProbe?.Invoke(true);
+#endif
             if (timing != null)
                 TaskStore.ReportCompactTiming("commit legacy-check-ms=0 compare-segments-ms=" + segmentsMs +
                     selectionInfo + " second-legacy-check-ms=0 publish-head-ms=" +
@@ -737,6 +757,7 @@ namespace time_schedule
                 try { newPath = SegmentPath(root, id, head.RangeSize, hash); }
                 catch (InvalidDataException) { continue; }
                 if (File.Exists(newPath)) continue;
+                Maintenance.CheckAdmission(Path.GetDirectoryName(Path.GetFullPath(legacyFile)));
                 try { File.Move(oldPath, newPath); }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }

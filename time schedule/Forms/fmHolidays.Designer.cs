@@ -226,6 +226,7 @@
             this.btnApply.Size = new System.Drawing.Size(92, 27);
             this.btnApply.TabIndex = 16;
             this.btnApply.Text = "Применить";
+            using (var appearance = new ThemeControlAppearance()) appearance.SetButtonColorRole(this.btnApply, ButtonColorRole.Accent);
             this.btnApply.UseVisualStyleBackColor = true;
             this.btnApply.Click += new System.EventHandler(this.btnApply_Click);
             // 

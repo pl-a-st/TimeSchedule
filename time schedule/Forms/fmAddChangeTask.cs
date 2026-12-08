@@ -672,6 +672,7 @@ namespace time_schedule
             }
         }
 
+        /// <summary>Выбирает проекты; массовый черновик не записывает общее дерево до подтверждения.</summary>
         private void button2_Click(object sender, EventArgs e)
         {
             fmProjectTree fmProjectTree = new fmProjectTree();
@@ -698,11 +699,14 @@ namespace time_schedule
 
                 fmProjectTree.SetTreeView(TreeProjects);
                 fmProjectTree.SetHasLoad(HasLoad.Yes);
+                if (CreateOrChange == CreateOrChange.ChangeToSelectTasks)
+                    fmProjectTree.SetSelectionOnly();
                 fmProjectTree.ShowDialog();
                 if (fmProjectTree.ClickButton == ClickButton.Aplly)
                 {
                     TreeProjects.SetTreeViewProjects(fmProjectTree.projectTreeView);
-                    TreeProjects.SaveTree();
+                    if (CreateOrChange != CreateOrChange.ChangeToSelectTasks)
+                        TreeProjects.SaveTree();
                 }
 
             }

@@ -145,12 +145,27 @@ namespace time_schedule
         [STAThread]
         static void Main(string[] args)
         {
+#if DEBUG
+            if (args.Length > 0 && (args[0] == "--batch-smoke" || args[0] == "--batch-smoke-worker" ||
+                args[0] == "--batch-smoke-verify" || args[0] == "--batch-smoke-pause-before" ||
+                args[0] == "--batch-smoke-pause-after" || args[0] == "--batch-smoke-check-crash-before" ||
+                args[0] == "--batch-smoke-check-crash-after"))
+            {
+                Environment.ExitCode = BatchTaskSmoke.Run(args);
+                return;
+            }
+#endif
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (!Maintenance.Start()) return;
             ThemeApplication.Start();
             if (args.Any(arg => string.Equals(arg, "--theme-preview", StringComparison.OrdinalIgnoreCase)))
             {
-                Application.Run(new ThemePreviewForm());
+                using (var preview = new ThemePreviewForm())
+                {
+                    Maintenance.Monitor(preview);
+                    Application.Run(preview);
+                }
                 return;
             }
 #if DEBUG
@@ -170,7 +185,19 @@ namespace time_schedule
                 TaskStore.TimingSink = message => System.Diagnostics.Trace.WriteLine("TimeSchedule store: " + message);
                 System.Diagnostics.Trace.WriteLine("TimeSchedule storage-mode=compact");
             }
+            try
+            {
+                Dals.WriteProjectFolder(Statuses.WorkWithProject.ProgramStarted);
+                if (!Maintenance.Start(Dals.ProjectFolderPath)) return;
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is ArgumentException || ex is System.Security.SecurityException)
+            {
+                Maintenance.ReportStartupFailure(ex);
+                return;
+            }
             Form1 mainForm = new Form1();
+            Maintenance.Monitor(mainForm);
             Application.Run(mainForm);
         }
     }

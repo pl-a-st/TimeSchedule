@@ -131,6 +131,7 @@ namespace time_schedule.Forms {
             this.btnApply.Size = new System.Drawing.Size(142, 29);
             this.btnApply.TabIndex = 7;
             this.btnApply.Text = "Применить";
+            using (var appearance = new ThemeControlAppearance()) appearance.SetButtonColorRole(this.btnApply, ButtonColorRole.Accent);
             this.btnApply.UseVisualStyleBackColor = true;
             this.btnApply.Click += new System.EventHandler(this.btnApply_Click);
             // 

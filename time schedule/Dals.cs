@@ -3,8 +3,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using Excel = Microsoft.Office.Interop.Excel;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -19,36 +17,46 @@ namespace time_schedule
     public class Dals
     {
         public static string ProjectFolderPath { get; private set; }
+        /// <summary>Конфигурация выбора проекта рядом с EXE независимо от рабочего каталога ярлыка.</summary>
+        internal static string ProjectSelectionFile => Path.Combine(
+            AppDomain.CurrentDomain.BaseDirectory, Constants.PROJECT_FILE_NAME);
+        /// <summary>Исходное имя выбранного каталога для совместимости имён локальных настроек.</summary>
+        public static string ProjectSelectionPath { get; private set; }
+        /// <summary>Нормализует относительные пути конфигурации относительно действительной установки.</summary>
         public static void SetProjectFolderPath(string projectFolder)
         {
-            ProjectFolderPath = projectFolder;
+            ProjectSelectionPath = string.IsNullOrWhiteSpace(projectFolder) ? "Проект" : projectFolder;
+            ProjectFolderPath = ResolveProjectFolder(ProjectSelectionPath);
         }
-        //public static void WriteProjectFolder() {
-        //    WriteProjectFolder("Проект",);
-        //}
+
+        /// <summary>Разрешает прежний относительный путь проекта относительно расположения EXE.</summary>
+        private static string ResolveProjectFolder(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) folder = "Проект";
+            return Path.GetFullPath(Path.IsPathRooted(folder) ? folder :
+                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, folder));
+        }
+
+        /// <summary>Читает только выбор проекта перед созданием Form1; отсутствующая настройка означает прежний проект по умолчанию.</summary>
         public static void WriteProjectFolder(Statuses.WorkWithProject statusWorkWithProject)
         {
-            if (statusWorkWithProject == Statuses.WorkWithProject.ProgramStarted &&
-                    (!File.Exists(Constants.PROJECT_FILE_NAME) ||
-                    File.ReadAllLines(Constants.PROJECT_FILE_NAME).Length == 0))
+            string folder;
+            try
             {
-                WriteMainPathFolder("Проект", statusWorkWithProject);
+                using (var reader = new StreamReader(ProjectSelectionFile))
+                    folder = reader.ReadLine();
             }
-            else
+            catch (FileNotFoundException) { folder = null; }
+            if (string.IsNullOrWhiteSpace(folder))
             {
-                if (File.Exists(Constants.PROJECT_FILE_NAME))
-                {
-                    StreamReader streamReader = new StreamReader(Constants.PROJECT_FILE_NAME);
-                    SetProjectFolderPath(streamReader.ReadLine());
-                    streamReader.Close();
-                }
-                else
-                {
-                    ThemedMessageBox.Show("Не удалось зачитать файл " + Constants.PROJECT_FILE_NAME + "Создайте или выбирите проект.");
-                }
-
+                folder = ResolveProjectFolder("Проект");
+                // Если папка уже есть, проверка её метки выполняется до изменения выбора.
+                if (Directory.Exists(folder)) Maintenance.CheckSelection(folder);
+                WritePaht("Проект");
             }
+            else SetProjectFolderPath(folder);
         }
+
         /// <summary>Сохраняет выбор каталога только после подтверждения и проверки существующего проекта.</summary>
         public static void WriteMainPathFolder(string targetFolderName, Statuses.WorkWithProject workWithProject)
         {
@@ -131,8 +139,21 @@ namespace time_schedule
         {
             if (fileName == Constants.TASKS_BIN || fileName == Constants.PERSONS_BIN)
                 throw new InvalidOperationException("Для Tasks.bin и Persons.bin обязателен TaskStore.");
-            fileName = TakeMainPathFile(fileName);
-            return binWriteObjectToFile(serObject, fileName);
+            try
+            {
+                Maintenance.CheckAdmission(ProjectFolderPath);
+                string target = TakeMainPathFile(fileName);
+                if (fileName == Constants.HOLYDAYS_BIN || fileName == Constants.PROJECTS_LIST)
+                    return TaskStore.WriteProjectSettings(TakeMainPathFile(Constants.TASKS_BIN),
+                        () => binWriteObjectToFile(serObject, target));
+                return binWriteObjectToFile(serObject, target);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Trace.WriteLine("TimeSchedule auxiliary save rejected: " + ex);
+                ThemedMessageBox.Show("Не удалось сохранить изменения: " + ex.Message);
+                return MethodResultStatus.Fault;
+            }
         }
         /// <summary>
         /// Создаёт резервную копию; для задач читает только опубликованное состояние через TaskStore,
@@ -143,6 +164,12 @@ namespace time_schedule
             if (DirectoryName == Constants.TASKS_BIN)
             {
                 TaskStore.CreateBackup(TakeMainPathFile(Constants.TASKS_BIN));
+                return;
+            }
+            try { Maintenance.CheckAdmission(ProjectFolderPath); }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                Trace.WriteLine("TimeSchedule backup rejected: " + ex);
                 return;
             }
             string fileNameToSave = TakeBackUpPathFile(DirectoryName);
@@ -355,46 +382,19 @@ namespace time_schedule
                 fileName = ProjectFolderPath + "\\" + fileName;
             return ReadListFromFile(fileName);
         }
-        /// <summary>
-        /// Выгружает задачи в Excel, оставляя книгу открытой при успешном завершении.
-        /// При ошибке завершает только созданный этим вызовом экземпляр Excel.
-        /// </summary>
-        /// <param name="pathFileToSave">Путь для сохранения сформированной книги.</param>
-        /// <param name="listTasks">Задачи для выгрузки.</param>
-        public static void ExelWriteListTasks(string pathFileToSave, ListTasks listTasks)
-        {
-            string pathModelFileName = Dals.ProjectFolderPath + "\\шаблон.xlsm";
-            Excel.Application excelApp = null;
-            Excel.Workbook workbook = null;
-            Excel.Worksheet worksheet = null;
-            bool completed = false;
-            try
-            {
-                excelApp = new Excel.Application();
-                workbook = OpenWorkBook(excelApp, pathModelFileName);
-                SaveWorkBook(workbook, pathFileToSave);
-                const int FIRST_SHEET = 1;
-                Excel.Sheets sheets = null;
-                try
-                {
-                    sheets = workbook.Sheets;
-                    worksheet = (Excel.Worksheet)sheets[FIRST_SHEET];
-                }
-                finally
-                {
-                    ReleaseExcelObject(sheets);
-                }
-                WorksheetWriteListTasks(worksheet, listTasks);
-                excelApp.Visible = true;
-                completed = true;
-            }
-            finally
-            {
-                ReleaseExcelObject(worksheet);
-                if (!completed)
-                    CloseFailedExcelExport(excelApp, workbook);
-            }
-        }
+        /// <summary>Выгружает задачи в копию шаблона средствами Open XML, не запуская Excel.</summary>
+        /// <param name="pathFileToSave">Целевой путь книги.</param>
+        /// <param name="listTasks">Отмеченные задачи.</param>
+        public static void ExelWriteListTasks(string pathFileToSave, ListTasks listTasks) =>
+            ExelWriteListTasks(pathFileToSave, listTasks, false);
+
+        /// <summary>Выгружает задачи с явным разрешением замены существующего результата.</summary>
+        /// <param name="pathFileToSave">Целевой путь книги.</param>
+        /// <param name="listTasks">Отмеченные задачи.</param>
+        /// <param name="overwrite">Явное подтверждение замены результата.</param>
+        internal static void ExelWriteListTasks(string pathFileToSave, ListTasks listTasks, bool overwrite) =>
+            ExcelTaskExport.Write(pathFileToSave, Path.Combine(ProjectFolderPath, "шаблон.xlsm"), listTasks, overwrite);
+
         /// <summary>Создаёт прежнюю подпапку проекта только после подтверждения родительского каталога.</summary>
         /// <param name="targetFolderName">Имя подпапки проекта.</param>
         private static void ChooseFolderWritePath(string targetFolderName)
@@ -411,151 +411,16 @@ namespace time_schedule
 
         private static void WritePaht(string folderName)
         {
-            StreamWriter streamWriter = new StreamWriter(Constants.PROJECT_FILE_NAME, false);
-            if (!Directory.Exists(folderName))
-                Directory.CreateDirectory(folderName);
-            streamWriter.WriteLine(folderName);
+            Maintenance.CheckAdmission(null);
+            string resolved = ResolveProjectFolder(folderName);
+            if (!Directory.Exists(resolved))
+                Directory.CreateDirectory(resolved);
+            Maintenance.CheckSelection(resolved);
+            using (var streamWriter = new StreamWriter(ProjectSelectionFile, false))
+                streamWriter.WriteLine(folderName);
             SetProjectFolderPath(folderName);
-            streamWriter.Close();
         }
 
-        /// <summary>
-        /// Сохраняет книгу по указанному пути; если SaveAs не удался, сохраняет
-        /// исходную книгу по существовавшему ранее резервному сценарию.
-        /// </summary>
-        private static void SaveWorkBook(Excel.Workbook workbook, string pathFileToSave)
-        {
-            try
-            {
-                workbook.SaveAs(pathFileToSave);
-            }
-            catch (Exception saveAsError) when (saveAsError is COMException ||
-                saveAsError is IOException || saveAsError is UnauthorizedAccessException)
-            {
-                Trace.WriteLine("TimeSchedule Excel SaveAs failed: " + saveAsError);
-                System.Windows.Forms.MessageBox.Show("Не удалось сохранить файл " + pathFileToSave +
-                    ". Заполнение будет произведено в файл шаблона. Необходимо его сохранить самстоятельно",
-                    "Проблема", MessageBoxButtons.OK, MessageBoxIcon.Error,
-                    MessageBoxDefaultButton.Button1, MessageBoxOptions.ServiceNotification);
-                try
-                {
-                    workbook.Save();
-                }
-                catch (Exception fallbackError) when (fallbackError is COMException ||
-                    fallbackError is IOException || fallbackError is UnauthorizedAccessException)
-                {
-                    throw new IOException("Не удалось сохранить книгу Excel ни по указанному пути, ни в исходный файл.",
-                        new AggregateException(saveAsError, fallbackError));
-                }
-                return;
-            }
-            ThemedMessageBox.Show("Файл будет сохранен по адресу: " + pathFileToSave);
-        }
-
-        /// <summary>Открывает шаблон либо создаёт новую книгу; при отказе сохраняет причины обеих попыток.</summary>
-        private static Excel.Workbook OpenWorkBook(Excel.Application excelApp, string pathModelFile)
-        {
-            Excel.Workbooks workbooks = null;
-            try
-            {
-                workbooks = excelApp.Workbooks;
-                try
-                {
-                    return File.Exists(pathModelFile)
-                        ? workbooks.Open(pathModelFile)
-                        : workbooks.Add();
-                }
-                catch (COMException firstError)
-                {
-                    string fallbackPath = Path.IsPathRooted(pathModelFile)
-                        ? pathModelFile
-                        : Path.Combine(Environment.CurrentDirectory, pathModelFile);
-                    try
-                    {
-                        return workbooks.Open(fallbackPath);
-                    }
-                    catch (COMException secondError)
-                    {
-                        throw new IOException("Не удалось открыть или создать книгу Excel: " + fallbackPath,
-                            new AggregateException(firstError, secondError));
-                    }
-                }
-            }
-            finally
-            {
-                ReleaseExcelObject(workbooks);
-            }
-        }
-
-        /// <summary>Завершает неудачный экспорт, не затрагивая другие запущенные экземпляры Excel.</summary>
-        private static void CloseFailedExcelExport(Excel.Application excelApp, Excel.Workbook workbook)
-        {
-            try
-            {
-                if (workbook != null)
-                    workbook.Close(false);
-            }
-            catch (Exception ex) when (ex is COMException || ex is InvalidOperationException)
-            {
-                Trace.WriteLine("TimeSchedule Excel workbook cleanup failed: " + ex);
-            }
-            finally
-            {
-                try
-                {
-                    if (excelApp != null)
-                        excelApp.Quit();
-                }
-                catch (Exception ex) when (ex is COMException || ex is InvalidOperationException)
-                {
-                    Trace.WriteLine("TimeSchedule Excel application cleanup failed: " + ex);
-                }
-                finally
-                {
-                    ReleaseExcelObject(workbook);
-                    ReleaseExcelObject(excelApp);
-                }
-            }
-        }
-
-        /// <summary>Освобождает принадлежащую текущему экспорту COM-обёртку Excel.</summary>
-        private static void ReleaseExcelObject(object comObject)
-        {
-            if (comObject != null && Marshal.IsComObject(comObject))
-            {
-                try
-                {
-                    Marshal.ReleaseComObject(comObject);
-                }
-                catch (Exception ex) when (ex is InvalidComObjectException || ex is COMException)
-                {
-                    Trace.WriteLine("TimeSchedule Excel COM object cleanup failed: " + ex);
-                }
-            }
-        }
-        private static void WorksheetWriteListTasks(Excel.Worksheet worksheet, ListTasks listTasks)
-        {
-            const string COLUMN_NUMBER_TASK = "A";
-            const string COLUMN_TASK_NAME = "B";
-            const string COlUMN_DATE_START = "C";
-            const string COLUMN_DATE_FINISH = "D";
-            const string COLUMN_COUNT_WORKING = "E";
-            const string COLUMN_PERSON_NAME = "F";
-            const string COLUMN_TASK_AFTER = "G";
-            const int FIRST_ROW_TO_WRITE = 2;
-            int i = FIRST_ROW_TO_WRITE;
-            foreach (Task task in listTasks.Tasks)
-            {
-                worksheet.Cells[i, COLUMN_TASK_NAME].Value = task.Name;
-                worksheet.Cells[i, COLUMN_NUMBER_TASK].Value = task.Number;
-                worksheet.Cells[i, COlUMN_DATE_START].Value = task.DateStart;
-                worksheet.Cells[i, COLUMN_DATE_FINISH].Value = task.DateFinish;
-                worksheet.Cells[i, COLUMN_COUNT_WORKING].Value = task.CountWorkingDays;
-                worksheet.Cells[i, COLUMN_PERSON_NAME].Value = task.PersonFamaly;
-                worksheet.Cells[i, COLUMN_TASK_AFTER].Value = task.TaskNumberAfter;
-                i++;
-            }
-        }
         /// <summary>Обновляет список из целого снимка; прежний список сохраняется при ошибке чтения.</summary>
         public static void ReloadListTaskToSave()
         {

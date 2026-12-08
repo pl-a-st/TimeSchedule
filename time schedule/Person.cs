@@ -740,6 +740,18 @@ namespace time_schedule
             CountWorkingDays = countWorkingDays;
         }
 
+        /// <summary>Применяет уже проверенные границы и длительность по снимку календаря хранилища.</summary>
+        /// <param name="start">Начальная дата включительно.</param>
+        /// <param name="finish">Конечная дата включительно.</param>
+        /// <param name="workingDays">Число рабочих дней, проверенное до публикации.</param>
+        internal void ApplyVerifiedDateRange(DateTime start, DateTime finish, long workingDays)
+        {
+            DateStart = start;
+            DateFinish = finish;
+            CountDays = (finish - start).Days + 1;
+            CountWorkingDays = workingDays;
+        }
+
         public void ChangeDatesAndCountDays(DateTime dateStart, long countWorksDays)
         {
             dateStart = dateStart.Date;
@@ -1183,7 +1195,7 @@ namespace time_schedule
                     }
                     catch (TaskConflictException ex)
                     {
-                        MessageBox.Show(ex.Message);
+                        ThemedMessageBox.Show(ex.Message);
                         isDown = false;
                         return;
                     }
@@ -1212,7 +1224,7 @@ namespace time_schedule
                         Program.fmMain.ShowProgressbarAndMakeRefresh();
                         return;
                     }
-                    MessageBox.Show(Program.SaveFailureMessage);
+                    ThemedMessageBox.Show(Program.SaveFailureMessage);
                     Program.fmMain.SetPlMain().Focus();
                     isDown = false;
 
@@ -1484,10 +1496,12 @@ namespace time_schedule
         private void PersonButton_Click(object sender, EventArgs e)
         {
             Program.Person = Person;
-            fmTasks fmTasks = new fmTasks(Form1);
-            fmTasks.SetFmTasksStatusLoad(TaskLoadFor.LoadForPerson);
-            fmTasks.Text = "Испольнитель:" + Person.PersonFamaly + "- задачи";
-            fmTasks.ShowDialog();
+            using (var fmTasks = new fmTasks(Form1))
+            {
+                fmTasks.SetFmTasksStatusLoad(TaskLoadFor.LoadForPerson);
+                fmTasks.Text = "Исполнитель: " + Person.PersonFamaly + " — задачи";
+                fmTasks.ShowDialog(Form1);
+            }
         }
         public Button Button
         { get; private set; } = new Button();

@@ -19,6 +19,20 @@ namespace time_schedule
         public TaskConflictException(string message) : base(message) { }
     }
 
+    /// <summary>Подтверждённый либо неопределённый исход публикации пакета.</summary>
+    public enum BatchPublicationStatus { NotPublished, Published, Unknown }
+
+    /// <summary>Сохраняет исходную диагностику, не скрывая возможную публикацию HEAD.</summary>
+    public sealed class BatchPublicationException : IOException
+    {
+        /// <summary>Результат контрольного наблюдения под блокировками.</summary>
+        public BatchPublicationStatus Status { get; }
+
+        /// <summary>Создаёт ошибку с результатом публикации и первичной причиной.</summary>
+        public BatchPublicationException(BatchPublicationStatus status, string message, Exception inner)
+            : base(message, inner) { Status = status; }
+    }
+
     /// <summary>
     /// Согласованный доступ к компактному хранилищу задач и двоичному списку исполнителей.
     /// Синхронизация между компьютерами требует общего файла блокировки.
@@ -74,21 +88,36 @@ namespace time_schedule
         }
 
         /// <summary>Захватывает файловую блокировку на SMB/другой общей файловой системе.</summary>
-        private static FileStream Acquire(string file)
+        /// <param name="file">Путь защищаемого файла.</param>
+        /// <param name="admit">Проверять обслуживание при допуске записи.</param>
+        private static FileStream Acquire(string file, bool admit = false)
         {
+            if (admit) Maintenance.CheckAdmission(Path.GetDirectoryName(Path.GetFullPath(file)));
             string lockFile = file + LockSuffix;
             IOException last = null;
             for (int attempt = 0; attempt < LockAttempts; attempt++)
             {
+                FileStream acquired;
                 try
                 {
-                    return new FileStream(lockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                    acquired = new FileStream(lockFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
                 }
                 catch (IOException ex)
                 {
                     last = ex;
                     if (attempt != LockAttempts - 1)
                         Thread.Sleep(LockDelayMs);
+                    continue;
+                }
+                try
+                {
+                    if (admit) Maintenance.CheckAdmission(Path.GetDirectoryName(Path.GetFullPath(file)));
+                    return acquired;
+                }
+                catch
+                {
+                    acquired.Dispose();
+                    throw;
                 }
             }
             throw new IOException("Не удалось получить блокировку общей папки: " + lockFile, last);
@@ -149,7 +178,7 @@ namespace time_schedule
         /// <summary>Получает версию файла для проверки перед подтверждённым восстановлением.</summary>
         public static string Revision(string file)
         {
-            using (Acquire(file))
+            using (Acquire(file, true))
             {
                 if (IsTaskFile(file))
                 {
@@ -170,7 +199,7 @@ namespace time_schedule
         /// <summary>Явно восстанавливает выбранную ревизию HEAD с защитой от конкурирующих изменений.</summary>
         internal static ListTasks RestoreCompactHead(string taskFile, CompactHeadRecoveryInfo approved)
         {
-            using (Acquire(taskFile))
+            using (Acquire(taskFile, true))
                 return CompactTaskStore.RestoreHeadLocked(taskFile, approved);
         }
 
@@ -185,7 +214,7 @@ namespace time_schedule
             ListTasks current;
             Dictionary<long, string> compactSourceHashes = null;
             long waitMs, readMs, checkMs, changeMs, verifyMs, writeMs;
-            using (Acquire(file))
+            using (Acquire(file, true))
             {
                 waitMs = sw.ElapsedMilliseconds;
                 current = CompactTaskStore.ReadLocked(file, out compactSourceHashes);
@@ -215,14 +244,14 @@ namespace time_schedule
         /// </summary>
         public static string CreateBackup(string file)
         {
-            using (Acquire(file))
+            using (Acquire(file, true))
                 return CompactTaskStore.CreateBackupLocked(file);
         }
 
         /// <summary>Восстанавливает компактный либо исторический архив с проверкой актуальной ревизии.</summary>
         public static ListTasks Restore(string file, string backupFile, string expectedRevision)
         {
-            using (Acquire(file))
+            using (Acquire(file, true))
             {
                 if (Directory.Exists(backupFile))
                     return CompactTaskStore.RestoreBackupLocked(file, backupFile, expectedRevision);
@@ -238,6 +267,14 @@ namespace time_schedule
             }
         }
 
+        /// <summary>Согласует запись общего производственного календаря или дерева с пакетной публикацией задач.</summary>
+        /// <param name="taskFile">Путь Tasks.bin того же хранилища.</param>
+        /// <param name="write">Короткая запись одного вспомогательного файла без UI.</param>
+        internal static MethodResultStatus WriteProjectSettings(string taskFile, Func<MethodResultStatus> write)
+        {
+            using (Acquire(taskFile, true)) return write();
+        }
+
         /// <summary>
         /// Изменяет исполнителей и задачи под общими файловыми блокировками,
         /// проверяет исходные ревизии и согласованно публикует оба хранилища.
@@ -251,9 +288,21 @@ namespace time_schedule
         public static ListTasks UpdatePersonsAndTasks(string taskFile, Action<ListPersons, ListTasks> change,
             IDictionary<long, string> expected, string expectedPersonsRevision = null)
         {
+            return UpdatePersonsAndTasks(taskFile, change, expected, expectedPersonsRevision, false);
+        }
+
+        /// <summary>Вариант чистого добавления без лишней публикации неизменного справочника.</summary>
+        /// <param name="taskFile">Путь Tasks.bin.</param>
+        /// <param name="change">Мутация под двумя блокировками.</param>
+        /// <param name="expected">Допустимые изменения существующих задач.</param>
+        /// <param name="expectedPersonsRevision">Ожидаемая ревизия справочника или null.</param>
+        /// <param name="publishPersonsOnlyIfAdded">Только для добавления: пропускает запись справочника при неизменном числе лиц.</param>
+        internal static ListTasks UpdatePersonsAndTasks(string taskFile, Action<ListPersons, ListTasks> change,
+            IDictionary<long, string> expected, string expectedPersonsRevision, bool publishPersonsOnlyIfAdded)
+        {
             string personFile = Path.Combine(Path.GetDirectoryName(taskFile), Constants.PERSONS_BIN);
-            using (Acquire(personFile))
-            using (Acquire(taskFile))
+            using (Acquire(personFile, true))
+            using (Acquire(taskFile, true))
             {
                 if (expectedPersonsRevision != null && RevisionUnsafe(personFile) != expectedPersonsRevision)
                     throw new TaskConflictException("Список исполнителей изменён другим пользователем. Обновите список.");
@@ -261,9 +310,13 @@ namespace time_schedule
                 ListTasks tasks = CompactTaskStore.ReadLocked(taskFile);
                 Dictionary<long, string> before = Fingerprints(tasks);
                 ValidateExpected(before, expected);
+                int previousCount = people.Persons.Count;
                 change(people, tasks);
                 ValidateChanges(before, tasks, expected);
-                PublishPersonsAndTasksLocked(personFile, taskFile, people, tasks);
+                if (publishPersonsOnlyIfAdded && previousCount == people.Persons.Count)
+                    CommitWithOutcome(taskFile, tasks);
+                else
+                    PublishPersonsAndTasksLocked(personFile, taskFile, people, tasks);
                 return tasks;
             }
         }
@@ -279,41 +332,95 @@ namespace time_schedule
         private static void PublishPersonsAndTasksLocked(string personFile, string taskFile,
             ListPersons people, ListTasks tasks)
         {
-            byte[] previousPeople = File.Exists(personFile) ? File.ReadAllBytes(personFile) : null;
+            byte[] previousPeople = ReadOptionalBytes(personFile);
+            string previousHash = previousPeople == null ? MissingRevision : Hash(previousPeople);
             string personTemp = Stage(personFile, people);
-            bool publishedPeople = false;
-            bool publishedTasks = false;
             try
             {
-                string stagedPeopleHash = RevisionUnsafe(personTemp);
-                string compactRevisionBefore = CompactTaskStore.CurrentRevision(taskFile);
+                string stagedHash = Hash(File.ReadAllBytes(personTemp));
                 try { PublishStaged(personFile, personTemp); }
-                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                catch (Exception ex) when (IsPublicationError(ex))
                 {
-                    if (RevisionUnsafe(personFile) != stagedPeopleHash) throw;
+                    string actual;
+                    try { actual = StrictRevision(personFile); }
+                    catch (Exception check) when (IsPublicationError(check))
+                    {
+                        throw new BatchPublicationException(BatchPublicationStatus.Unknown,
+                            "Не удалось проверить публикацию исполнителей. Не повторяйте импорт до проверки данных.",
+                            new AggregateException(ex, check));
+                    }
+                    if (actual != stagedHash)
+                        throw new BatchPublicationException(actual == previousHash ?
+                            BatchPublicationStatus.NotPublished : BatchPublicationStatus.Unknown,
+                            "Не удалось подтвердить публикацию исполнителей.", ex);
                 }
-                publishedPeople = true;
-                personTemp = null;
-                try
+                try { CommitWithOutcome(taskFile, tasks); }
+                catch (BatchPublicationException ex) when (ex.Status == BatchPublicationStatus.NotPublished)
                 {
-                    CompactTaskStore.CommitLocked(taskFile, tasks);
-                    publishedTasks = true;
-                }
-                catch
-                {
-                    if (CompactTaskStore.CurrentRevision(taskFile) != compactRevisionBefore)
-                        publishedTasks = true;
+                    try { RestorePersonsAfterFailedCommit(personFile, previousPeople); }
+                    catch (Exception rollback) when (IsPublicationError(rollback))
+                    {
+                        throw new BatchPublicationException(BatchPublicationStatus.Unknown,
+                            "Задачи не опубликованы; восстановление списка исполнителей не подтверждено.",
+                            new AggregateException(ex, rollback));
+                    }
                     throw;
                 }
                 Prune(personFile);
             }
-            catch
-            {
-                if (publishedPeople && !publishedTasks)
-                    RestorePersonsAfterFailedCommit(personFile, previousPeople);
-                throw;
-            }
             finally { TryDelete(personTemp); }
+        }
+
+        /// <summary>Определяет исход ошибки публикации по строгой ревизии HEAD под удерживаемой блокировкой.</summary>
+        /// <param name="taskFile">Путь Tasks.bin под удерживаемой блокировкой.</param>
+        /// <param name="tasks">Снимок для согласованной публикации.</param>
+        private static void CommitWithOutcome(string taskFile, ListTasks tasks)
+        {
+            string before;
+            try { before = CompactTaskStore.PublicationRevision(taskFile); }
+            catch (Exception ex) when (IsPublicationError(ex))
+            {
+                throw new BatchPublicationException(BatchPublicationStatus.NotPublished,
+                    "Не удалось прочитать HEAD до записи задач.", ex);
+            }
+            try { CompactTaskStore.CommitLocked(taskFile, tasks); }
+            catch (Exception ex) when (IsPublicationError(ex))
+            {
+                BatchPublicationStatus status;
+                try
+                {
+                    status = CompactTaskStore.PublicationRevision(taskFile) == before
+                        ? BatchPublicationStatus.NotPublished : BatchPublicationStatus.Published;
+                }
+                catch (Exception check) when (IsPublicationError(check))
+                {
+                    throw new BatchPublicationException(BatchPublicationStatus.Unknown,
+                        "Не удалось проверить HEAD после ошибки. Не повторяйте импорт до сверки данных.",
+                        new AggregateException(ex, check));
+                }
+                throw new BatchPublicationException(status, status == BatchPublicationStatus.Published
+                    ? "HEAD изменён; проверьте сохранённые задачи, не повторяйте операцию."
+                    : "HEAD не изменён; задачи не опубликованы.", ex);
+            }
+        }
+
+        /// <summary>Перечень штатных ошибок записи; критические исключения процесса не преобразуются.</summary>
+        private static bool IsPublicationError(Exception ex) =>
+            !(ex is OutOfMemoryException) && !(ex is ThreadAbortException) &&
+            !(ex is AccessViolationException) && !(ex is StackOverflowException);
+
+        /// <summary>Читает необязательный файл, отличая отсутствие от ошибки доступа.</summary>
+        internal static byte[] ReadOptionalBytes(string file)
+        {
+            try { return File.ReadAllBytes(file); }
+            catch (FileNotFoundException) { return null; }
+        }
+
+        /// <summary>Строго вычисляет версию файла, включая однозначное отсутствие.</summary>
+        internal static string StrictRevision(string file)
+        {
+            byte[] bytes = ReadOptionalBytes(file);
+            return bytes == null ? MissingRevision : Hash(bytes);
         }
 
         /// <summary>
@@ -338,7 +445,7 @@ namespace time_schedule
         public static ListPersons UpdatePersons(string file, Action<ListPersons> change,
             string expectedRevision = null)
         {
-            using (Acquire(file))
+            using (Acquire(file, true))
             {
                 if (expectedRevision != null && RevisionUnsafe(file) != expectedRevision)
                     throw new TaskConflictException("Список исполнителей был изменён. Обновите его и повторите действие.");
@@ -528,12 +635,24 @@ namespace time_schedule
         /// <summary>Поддерживает старый Persons.txt при первом сохранении проекта.</summary>
         private static ListPersons ReadOrImportPersons(string file)
         {
-            if (File.Exists(file)) return ReadExisting<ListPersons>(file);
+            byte[] bytes = ReadOptionalBytes(file);
+            if (bytes != null)
+            {
+                using (var stream = new MemoryStream(bytes))
+                {
+                    var current = (ListPersons)new BinaryFormatter().Deserialize(stream);
+                    if (current == null) throw new InvalidDataException("Пустой справочник исполнителей.");
+                    return current;
+                }
+            }
             var people = new ListPersons();
             string legacy = Path.Combine(Path.GetDirectoryName(file), Constants.PERSONS);
-            if (File.Exists(legacy))
+            try
+            {
                 foreach (string line in File.ReadAllLines(legacy).Where(s => !string.IsNullOrWhiteSpace(s)))
                     people.AddPerson(new Person(line.Split('\t')[0]));
+            }
+            catch (FileNotFoundException) { }
             return people;
         }
 
@@ -640,6 +759,7 @@ namespace time_schedule
             }
             catch (IOException) { /* резервные копии остаются; успешная публикация не отменяется */ }
             catch (UnauthorizedAccessException) { /* сохранённые задачи не откатываем */ }
+            catch (System.Security.SecurityException ex) { Trace.WriteLine("TimeSchedule backup pruning: " + ex); }
         }
 
         /// <summary>Пытается удалить только вспомогательный файл после завершения операции.</summary>
@@ -649,6 +769,7 @@ namespace time_schedule
             try { if (File.Exists(file)) File.Delete(file); }
             catch (IOException) { /* оставшийся .pending не читается как основной */ }
             catch (UnauthorizedAccessException) { /* удаляется администратором после проверки */ }
+            catch (System.Security.SecurityException ex) { Trace.WriteLine("TimeSchedule temporary cleanup: " + ex); }
         }
     }
 }

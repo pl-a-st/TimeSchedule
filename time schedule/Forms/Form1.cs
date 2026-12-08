@@ -412,6 +412,7 @@ namespace time_schedule
         public void LoadRefreshForm()
         {
             lastCalendarRefreshSucceeded = false;
+            if (Maintenance.ShutdownRequested) return;
             CancelPendingPaintDiagnostics();
             ResetCanvasPilotPaintMetrics();
             CalendarRefreshMetrics metrics = new CalendarRefreshMetrics();
@@ -456,6 +457,7 @@ namespace time_schedule
             string tasksPath = Dals.TakeMainPathFile(Constants.TASKS_BIN);
             try
             {
+                Maintenance.CheckAdmission(Dals.ProjectFolderPath);
                 if (TaskStore.HasTaskData(tasksPath))
                     loadedTasks = TaskStore.ReadProject(tasksPath, out loadedPersons);
                 return true;
@@ -1202,7 +1204,7 @@ namespace time_schedule
         public void LoadRefreshForm(Statuses.ProgressBar statusProgressBar)
         {
             timer1.Interval = 900000;
-            if (statusProgressBar != Statuses.ProgressBar.Use)
+            if (statusProgressBar != Statuses.ProgressBar.Use || Maintenance.ShutdownRequested)
                 return;
 
             lastCalendarRefreshSucceeded = false;
@@ -1777,7 +1779,6 @@ namespace time_schedule
             myScrollBar.Left = plMain.Width - myScrollBar.Width;
             myScrollBar.Top = 0;
             myScrollBar.Enabled = false;
-            Dals.WriteProjectFolder(Statuses.WorkWithProject.ProgramStarted);
             SetNewTextForForm();
             LoadRefreshForm();
             plForDate.Enabled = true;
@@ -2079,21 +2080,34 @@ namespace time_schedule
         private void задачиToolStripMenuItem_Click(object sender, EventArgs e)
         {
 
-            fmTasks fmTasks = new fmTasks(this);
+            using (var fmTasks = new fmTasks(this))
+                fmTasks.ShowDialog(this);
+        }
 
-            fmTasks.ShowDialog();
+        /// <summary>Открывает импорт на текущем хранилище; обновляет календарь один раз после публикации.</summary>
+        private void ImportExcel_Click(object sender, EventArgs e)
+        {
+            if (Program.UserType != UserType.Admin || Maintenance.ShutdownRequested) return;
+            using (var dialog = new fmExcelImport(Dals.TakeMainPathFile(Constants.TASKS_BIN), Program.TaskColor))
+            {
+                dialog.ShowDialog(this);
+                if (dialog.NeedsRefresh && !Maintenance.ShutdownRequested && !IsDisposed)
+                    ShowProgressbarAndMakeRefresh();
+            }
         }
 
         private void toolStripMenuItem2_Click_1(object sender, EventArgs e)
         {
             Program.UserType = UserType.Reader;
             btnNewTask.Visible = false;
+            importExcelMenuItem.Visible = false;
         }
 
         private void adminToolStripMenuItem_Click(object sender, EventArgs e)
         {
             Program.UserType = UserType.Admin;
             btnNewTask.Visible = true;
+            importExcelMenuItem.Visible = true;
         }
 
         /// <summary>Сохраняет синхронизацию горизонтальной прокрутки панелей при прокрутке исполнителей.</summary>
@@ -2157,19 +2171,21 @@ namespace time_schedule
         /// <param name="operation">Создание или выбор проекта.</param>
         private void ChangeProject(Statuses.WorkWithProject operation)
         {
-            string previousFolder = Dals.ProjectFolderPath;
-            byte[] previousSelection = File.Exists(Constants.PROJECT_FILE_NAME)
-                ? File.ReadAllBytes(Constants.PROJECT_FILE_NAME) : null;
+            string previousFolder = Dals.ProjectSelectionPath;
+            string previousResolved = Dals.ProjectFolderPath;
+            byte[] previousSelection = null;
             bool selectionChanged = false;
             try
             {
+                previousSelection = TaskStore.ReadOptionalBytes(Dals.ProjectSelectionFile);
                 Dals.WriteMainPathFolder(operation == Statuses.WorkWithProject.NewProject
                     ? "Проект" : "", operation);
-                selectionChanged = !string.Equals(previousFolder, Dals.ProjectFolderPath,
+                selectionChanged = !string.Equals(previousResolved, Dals.ProjectFolderPath,
                     StringComparison.OrdinalIgnoreCase);
                 if (!selectionChanged)
                     return;
 
+                Maintenance.CheckSelection(Dals.ProjectFolderPath);
                 ZeroingScrolss();
                 LoadRefreshForm(Statuses.ProgressBar.Use);
                 if (!lastCalendarRefreshSucceeded)
@@ -2206,11 +2222,11 @@ namespace time_schedule
                 Dals.SetProjectFolderPath(previousFolder);
                 if (previousSelection == null)
                 {
-                    if (File.Exists(Constants.PROJECT_FILE_NAME))
-                        File.Delete(Constants.PROJECT_FILE_NAME);
+                    if (File.Exists(Dals.ProjectSelectionFile))
+                        File.Delete(Dals.ProjectSelectionFile);
                 }
                 else
-                    File.WriteAllBytes(Constants.PROJECT_FILE_NAME, previousSelection);
+                    File.WriteAllBytes(Dals.ProjectSelectionFile, previousSelection);
                 SetNewTextForForm();
                 if (!plMain.Visible || !plForDate.Visible)
                     LoadRefreshForm();
@@ -2247,7 +2263,7 @@ namespace time_schedule
         /// <summary>Обновляет заголовок окна при открытии или смене проекта.</summary>
         private void SetNewTextForForm()
         {
-            this.Text = Dals.ProjectFolderPath.Replace("\\Проект", string.Empty);
+            this.Text = Dals.ProjectSelectionPath.Replace("\\Проект", string.Empty);
 #if DEBUG
             if (canvasPilotEnabled)
                 this.Text += " [TS-02: интерактивный холст]";
@@ -2452,7 +2468,7 @@ namespace time_schedule
         /// </summary>
         private void cBxSeetingsProjects_DropDown(object sender, EventArgs e)
         {
-            string fileName = Dals.ProjectFolderPath.Replace('\\', '_').Replace(':', '+');
+            string fileName = Dals.ProjectSelectionPath.Replace('\\', '_').Replace(':', '+');
             List<TreeProjects> saved = new List<TreeProjects>();
             if (File.Exists(Dals.TakeUserPath(fileName)))
                 saved = Dals.binReadUserPathFileToObject(saved, fileName);
@@ -2480,7 +2496,7 @@ namespace time_schedule
         {
             if (cBxSeetingsProjects.SelectedItem == null)
                 return;
-            string fileName = Dals.ProjectFolderPath.Replace('\\', '_');
+            string fileName = Dals.ProjectSelectionPath.Replace('\\', '_');
             fileName = fileName.Replace(':', '+');
             List<TreeProjects> listTreeProject = new List<TreeProjects>();
             listTreeProject = Dals.binReadUserPathFileToObject(listTreeProject, fileName);
@@ -2528,7 +2544,7 @@ namespace time_schedule
             fm.BtnNew.Enabled = false;
             fm.BtnDelete.Text = "Удалить";
             fm.LblReplace.Text = "Переместить \n настройки";
-            string fileName = Dals.ProjectFolderPath.Replace('\\', '_');
+            string fileName = Dals.ProjectSelectionPath.Replace('\\', '_');
             fileName = fileName.Replace(':', '+');
             SetLbx(fm, fileName);
             var listStr = new List<string>();

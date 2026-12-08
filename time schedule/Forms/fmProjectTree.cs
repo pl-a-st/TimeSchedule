@@ -52,9 +52,69 @@ namespace time_schedule
         {
             get; private set;
         } = ClickButton.Cancel;
+        /// <summary>Режим фильтра таблицы, не допускающий изменения или сохранения справочника.</summary>
+        private bool taskFilterMode;
+        /// <summary>Дополнительные критерии, которые не являются настоящими ветвями справочника.</summary>
+        private CheckBox filterEmpty, filterInvalid;
+        /// <summary>Пользователь сбросил только фильтр проектов.</summary>
+        internal bool FilterResetRequested { get; private set; }
+        /// <summary>Выбраны задачи без проекта.</summary>
+        internal bool FilterWithoutProject => filterEmpty?.Checked == true;
+        /// <summary>Выбраны строки с некорректным форматом проектного пути.</summary>
+        internal bool FilterInvalidProject => filterInvalid?.Checked == true;
+
         public fmProjectTree()
         {
             InitializeComponent();
+        }
+
+        /// <summary>Разрешает только выбор существующих ветвей, без редактирования общего дерева.</summary>
+        internal void SetSelectionOnly()
+        {
+            button1.Enabled = button2.Enabled = button5.Enabled = button6.Enabled = btnSave.Enabled = false;
+        }
+
+        /// <summary>Настраивает существующую форму для выбора ветвей фильтра, без команд изменения дерева.</summary>
+        /// <param name="includeEmpty">Предыдущий отбор задач без проекта.</param>
+        /// <param name="showInvalid">Показывать отбор строк с некорректным форматом пути.</param>
+        /// <param name="includeInvalid">Предыдущий отбор таких строк.</param>
+        internal void ConfigureTaskFilter(bool includeEmpty, bool showInvalid, bool includeInvalid)
+        {
+            taskFilterMode = true; Text = "Фильтр по проектам";
+            SetSelectionOnly();
+            button1.Visible = button2.Visible = button5.Visible = button6.Visible = false;
+            projectTreeView.ShowNodeToolTips = true;
+            filterEmpty = new CheckBox { Text = "Без проекта", Checked = includeEmpty, Width = 100, Height = 30,
+                Location = new Point(button1.Left - 4, button1.Top), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+            Controls.Add(filterEmpty);
+            if (showInvalid)
+            {
+                filterInvalid = new CheckBox { Text = "Ошибочные\r\nпути", Checked = includeInvalid, Width = 100, Height = 44,
+                    Location = new Point(button1.Left - 4, button2.Top + 10), Anchor = AnchorStyles.Top | AnchorStyles.Right };
+                Controls.Add(filterInvalid);
+            }
+            btnSave.Text = "Сбросить\r\nфильтр"; btnSave.Enabled = true;
+            btnSave.Click -= btnSave_Click;
+            btnSave.Click += (s, e) => { FilterResetRequested = true; ClickButton = ClickButton.Aplly; Close(); };
+            ClientSize = new Size(Math.Max(ClientSize.Width, 560), ClientSize.Height);
+        }
+
+        /// <summary>Раскрывает пути к выбранным и временным узлам, не меняя отметки.</summary>
+        private void ExpandTaskFilterBranches()
+        {
+            foreach (TreeNode node in projectTreeView.Nodes) ExpandTaskFilterBranch(node, false);
+        }
+
+        /// <summary>Показывает родительские ветви, ведущие к активному выбору или отсутствующим путям.</summary>
+        /// <param name="node">Текущий узел дерева фильтра.</param>
+        /// <param name="parentChecked">Отметка уже охвачена выбранным родителем.</param>
+        private static bool ExpandTaskFilterBranch(TreeNode node, bool parentChecked)
+        {
+            bool childRelevant = false;
+            foreach (TreeNode child in node.Nodes)
+                childRelevant |= ExpandTaskFilterBranch(child, parentChecked || node.Checked);
+            if (childRelevant) node.Expand();
+            return childRelevant || (!parentChecked && node.Checked) || !string.IsNullOrEmpty(node.ToolTipText);
         }
 
         public TreeView GetTreeView()
@@ -76,7 +136,7 @@ namespace time_schedule
 
             foreach (TreeNode node in treeProjects.ListTreeNode)
             {
-                projectTreeView.Nodes.Add(new TreeNode(node.Text));
+                projectTreeView.Nodes.Add(new TreeNode(node.Text) { ToolTipText = node.ToolTipText });
                 projectTreeView.Nodes[projectTreeView.Nodes.Count - 1].Checked =
                     node.Checked;
                 if (node.Tag != null)
@@ -99,7 +159,7 @@ namespace time_schedule
         }
         private void CopyNodeToProjectTreeView(TreeNode changedNode, TreeNode copyNode)
         {
-            changedNode.Nodes.Add(new TreeNode(copyNode.Text));
+            changedNode.Nodes.Add(new TreeNode(copyNode.Text) { ToolTipText = copyNode.ToolTipText });
             changedNode.LastNode.Checked = copyNode.Checked;
             if (copyNode.Tag != null)
             {
@@ -155,10 +215,15 @@ namespace time_schedule
         private void fmProjectTree_Load(object sender, EventArgs e)
         {
             projectTreeView.CheckBoxes = true;
-            if (projectTreeView.Nodes.Count == 0)
+            if (projectTreeView.Nodes.Count == 0 && !taskFilterMode)
             {
                 projectTreeView.Nodes.Add(new TreeNode("Все"));
                 projectTreeView.Nodes[0].Checked = true;
+            }
+            if (taskFilterMode)
+            {
+                ExpandTaskFilterBranches();
+                SetHasLoad(HasLoad.Yes);
             }
             this.TopMost = true;
         }
@@ -331,10 +396,10 @@ namespace time_schedule
             if (ApllyingChaced == ApllyingChaced.Yes)
                 return;
             ApllyingChaced = ApllyingChaced.Yes;
-            Thread.Sleep(300);
+            if (!taskFilterMode) Thread.Sleep(300);
             ApllyCheckedToChilde(node);
             ApllyCheckedToParent(node);
-            ApllyCheckedToParentIfAllChieldChecked(node);
+            if (!taskFilterMode) ApllyCheckedToParentIfAllChieldChecked(node);
             ApllyingChaced = ApllyingChaced.No;
         }
 
@@ -355,7 +420,7 @@ namespace time_schedule
             inpootText.Text = "Ввод имени для сохранения";
             TreeProjects treeProjects = new TreeProjects();
             treeProjects.SetTreeViewProjects(projectTreeView);
-            string fileName = Dals.ProjectFolderPath.Replace('\\', '_');
+            string fileName = Dals.ProjectSelectionPath.Replace('\\', '_');
             fileName = fileName.Replace(':', '+');
             List<TreeProjects> ListTreeProjects = new List<TreeProjects>();
             if (File.Exists(Dals.TakeUserPath(fileName)))

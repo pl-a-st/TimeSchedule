@@ -79,6 +79,7 @@ namespace time_schedule {
             this.button3.Size = new System.Drawing.Size(89, 23);
             this.button3.TabIndex = 1;
             this.button3.Text = "Применить";
+            using (var appearance = new ThemeControlAppearance()) appearance.SetButtonColorRole(this.button3, ButtonColorRole.Accent);
             this.button3.UseVisualStyleBackColor = true;
             this.button3.Click += new System.EventHandler(this.Apply_Click);
             // 

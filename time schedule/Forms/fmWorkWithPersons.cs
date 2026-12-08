@@ -204,7 +204,7 @@ namespace time_schedule {
         }
 
         private void fmWorkWithPersons_FormClosed(object sender, FormClosedEventArgs e) {
-            thisloadRefreshForm?.Invoke();
+            if (!Maintenance.ShutdownRequested) thisloadRefreshForm?.Invoke();
         }
 
         private void button2_Click(object sender, EventArgs e) {

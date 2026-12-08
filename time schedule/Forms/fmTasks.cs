@@ -1,778 +1,478 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.ComponentModel;
-using System.Data;
-using System.Drawing;
-using System.Runtime.InteropServices;
-using System.IO;
 using System.Diagnostics;
-using Excel = Microsoft.Office.Interop.Excel;
+using System.Drawing;
+using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Forms;
-
 
 namespace time_schedule
 {
-    public enum TaskLoadFor
-    {
-        LoadForAll,
-        LoadForPerson
-    }
-    public enum NeedCheckStatus
-    {
-        Need,
-        Nedlessly
-    }
+    public enum TaskLoadFor { LoadForAll, LoadForPerson }
+    public enum NeedCheckStatus { Need, Nedlessly }
+
+    /// <summary>Список сохранённых задач с общим табличным редактором, операциями базы и выбранным экспортом.</summary>
     public partial class fmTasks : UnifiedWindowForm
     {
-        private Form1 Form1Delegat;
+        /// <summary>Календарь для штатного обновления и перехода к задаче.</summary>
+        private readonly Form1 Form1Delegat;
+        /// <summary>Хранилище, открытое при входе в список.</summary>
+        private readonly string taskFile;
+        /// <summary>Изначально показанный согласованный снимок базы.</summary>
+        private ListTasks snapshot;
+        /// <summary>Справочник согласованного снимка.</summary>
+        private ListPersons people;
+        /// <summary>Снимок календаря и дерева.</summary>
+        private BatchSettings settings;
+        /// <summary>План редактирования, ещё не опубликованный.</summary>
+        private TaskTablePlan plan;
+        /// <summary>Отложенное пересчитывание после выхода из редактора ячейки.</summary>
+        private bool previewPending;
+        /// <summary>После неизвестного исхода запись запрещена до явного перечитывания базы.</summary>
+        private bool uncertain;
+        /// <summary>Вид списка: общий или для конкретного исполнителя.</summary>
+        public TaskLoadFor FmTasksStatusLoad { get; private set; } = TaskLoadFor.LoadForAll;
+        /// <summary>Выбранный исполнитель при открытии из календаря.</summary>
+        private string personFilter;
+        /// <summary>Задачи исходного отбора, без временно добавленных зависимых строк.</summary>
+        private HashSet<long> listedNumbers = new HashSet<long>();
+
+        /// <summary>Подключает общую таблицу к штатному календарю.</summary>
         public fmTasks(Form1 form1Delegat)
         {
             Form1Delegat = form1Delegat;
+            taskFile = Path.GetFullPath(Dals.TakeMainPathFile(Constants.TASKS_BIN));
             InitializeComponent();
-
+            table.Configure(false, Program.UserType == UserType.Admin);
+            table.EditRequested += ApplyEdit;
+            table.SpecialEdit += (field, rows) => EditSpecialFor(field, rows);
+            table.ExternalFilter = Matches;
         }
-        public TaskLoadFor FmTasksStatusLoad
-        {
-            get;
-            private set;
-        } = TaskLoadFor.LoadForAll;
-        public NeedCheckStatus NeedCheckStatus
-        {
-            get;
-            private set;
-        } = NeedCheckStatus.Nedlessly;
+
+        /// <summary>Сохраняет прежний способ запуска списка задач исполнителя.</summary>
         public void SetFmTasksStatusLoad(TaskLoadFor fmTasksStatusLoad)
         {
             FmTasksStatusLoad = fmTasksStatusLoad;
-        }
-        /// <summary>Заполняет список задач и начальные значения фильтров с учётом прав пользователя.</summary>
-        public void fmTasks_Load(object sender, EventArgs e)
-        {
-            LoadLBxTasks();
-
-            dTPFilterDateStart.Value = DateTime.Now.Date;
-            try
-            {
-                dTPFilterDateFinish.Value = Program.ListTasksAllPersonToShow.GetMaxDateFinishTasks().Date;
-            }
-            catch (Exception ex)
-            {
-                Trace.WriteLine("TimeSchedule tasks date filter initialization failed: " + ex);
-            }
-            if (Program.UserType != UserType.Admin)
-            {
-                btnDeleteTask.Enabled = false;
-                btnNewTask.Enabled = false;
-                btnChangeToSelectTasks.Enabled = false;
-                btnChangeTask.Enabled = false;
-                butDeleteTaskInlBx.Enabled = false;
-                butAddProjectToSelectTasks.Enabled = false;
-            }
-        }
-        public void SetFilterDateStart(DateTime dateTime)
-        {
-            dTPFilterDateStart.Value = dateTime;
-        }
-        public void SetFilterDateFinish(DateTime dateTime)
-        {
-            dTPFilterDateFinish.Value = dateTime;
-        }
-        public ListBox RetunlBxTasks()
-        {
-            return lBxTasks;
-        }
-        private Boolean IsMatchDateConditions(Task task)
-        {
-            if (!cBxFilterByDate.Checked)
-                return true;
-            if (task.DateFinish >= dTPFilterDateStart.Value.Date &&
-                task.DateStart <= dTPFilterDateFinish.Value.Date)
-            {
-                return true;
-            }
-            return false;
-        }
-        private Boolean IsMatchPersonConditions(Task task)
-        {
-            if (FmTasksStatusLoad == TaskLoadFor.LoadForAll)
-                return true;
-            if (FmTasksStatusLoad == TaskLoadFor.LoadForPerson &&
-                Program.Person.PersonFamaly == task.PersonFamaly)
-            {
-                return true;
-            }
-            return false;
+            personFilter = fmTasksStatusLoad == TaskLoadFor.LoadForPerson ? Program.Person.PersonFamaly : null;
         }
 
-        private bool IsNotStarted(Task task)
-        {
-            if (cBxNotStarted.Checked)
-            {
-                return (task.DateStart.Date < DateTime.Now.Date) && (task.Status == TaskStatus.New);
-            }
-            return true;
-        }
-        private bool IsOverdue(Task task)
-        {
-            if (cBxOverdue.Checked)
-            {
-                return (task.DateFinish.Date < DateTime.Now.Date) && (task.Status != TaskStatus.Closed);
-            }
-            return true;
-        }
-        private Boolean IsAllCorresponds(Task task)
-        {
-            if (
-                IsMatchPersonConditions(task) &&
-                IsTaskContainsText(task) &&
-                IsStatusFit(task) &&
-                IsNotStarted(task) &&
-                IsOverdue(task)
-                )
-            {
-                if (!IsMatchDateConditions(task))
-                    return false;
-                return true;
-            }
-            return false;
+        /// <summary>Сохраняет существующий программный доступ к началу фильтра.</summary>
+        public void SetFilterDateStart(DateTime dateTime) => dTPFilterDateStart.Value = dateTime;
+        /// <summary>Сохраняет существующий программный доступ к концу фильтра.</summary>
+        public void SetFilterDateFinish(DateTime dateTime) => dTPFilterDateFinish.Value = dateTime;
+        /// <summary>Возвращает существующее поле быстрого поиска.</summary>
+        public TextBox SetTextBox1() => tBxTargetTask;
+        /// <summary>Возвращает штатную кнопку редактора.</summary>
+        public Button GetBtnChangeTask() => btnChangeTask;
+        /// <summary>Возвращает штатную кнопку удаления.</summary>
+        public Button GetBtnDeleteTask() => btnDeleteTask;
+        /// <summary>Возвращает штатную кнопку создания.</summary>
+        public Button GetBtnNewTask() => btnNewTask;
+        /// <summary>Прежний признак использования фильтра статуса.</summary>
+        public NeedCheckStatus NeedCheckStatus => statusFilter.SelectedIndex > 0 ? time_schedule.NeedCheckStatus.Need : time_schedule.NeedCheckStatus.Nedlessly;
+        /// <summary>Статусы быстрого фильтра; множественный выбор доступен также по столбцу.</summary>
+        public List<TaskStatus> TaskStatuses => statusFilter.SelectedIndex > 0
+            ? new List<TaskStatus> { (TaskStatus)(statusFilter.SelectedIndex - 1) } : new List<TaskStatus>();
 
-        }
-        private bool IsStatusFit(Task task)
-        {
-            if (NeedCheckStatus == NeedCheckStatus.Need)
-            {
-                return TaskStatuses.Contains(task.Status);
-            }
-            return true;
-        }
-        private bool IsTaskContainsText(Task task)
-        {
-            return (task.Name.ToUpper().Contains(tBxTargetTask.Text.ToUpper()) ||
-                task.Number.ToString().Contains(tBxTargetTask.Text));
-        }
-
-        private void LoadLBxTasks()
-        {
-            lBxTasks.Items.Clear();
-            foreach (Task task in Program.ListTasksAllPersonToShow.Tasks)
-            {
-                if (IsAllCorresponds(task))
-                    lBxTasks.Items.Add(task.Number.ToString() + "\t" + task.Name);
-            }
-            ClearTextBoxesIfListBoxOut();
-        }
-        private void ClearTextBoxesIfListBoxOut()
-        {
-            if (lBxTasks.SelectedIndex == -1)
-            {
-                tBxPerson.Text = string.Empty;
-                tBxStatus.Text = string.Empty;
-                tBxDateStart.Text = string.Empty;
-                tBxDateFinish.Text = string.Empty;
-            }
-        }
-        public TextBox SetTextBox1()
-        {
-            return tBxTargetTask;
-        }
+        /// <summary>Устанавливает выбор исполнителя и быстрый поиск без записи в базу.</summary>
         public void LoadLBxTasksPerson(string targetTaskName, string personFamaly)
         {
-            lBxTasks.Items.Clear();
-            foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
+            personFilter = personFamaly;
+            FmTasksStatusLoad = TaskLoadFor.LoadForPerson;
+            tBxTargetTask.Text = targetTaskName;
+            if (snapshot != null && !table.Items.Any(r => r.Dirty)) Reload(false);
+        }
+
+        /// <summary>Загружает согласованный снимок, сохраняя текущий отбор календаря.</summary>
+        public void fmTasks_Load(object sender, EventArgs e)
+        {
+            dTPFilterDateStart.Value = DateTime.Now.Date;
+            var end = Program.ListTasksAllPersonToShow.GetMaxDateFinishTasks();
+            if (end >= dTPFilterDateFinish.MinDate && end <= dTPFilterDateFinish.MaxDate)
+                dTPFilterDateFinish.Value = end.Date < dTPFilterDateStart.Value.Date ? dTPFilterDateStart.Value.Date : end.Date;
+            Reload(false);
+        }
+
+        /// <summary>Перечитывает задачи и исполнителей; после успешной загрузки разрешает новые операции.</summary>
+        /// <param name="refreshCalendar">Обновить также сохранённый вид календаря перед чтением.</param>
+        private void Reload(bool refreshCalendar)
+        {
+            try
             {
-                if (task.PersonFamaly == personFamaly && task.Name.ToUpper().Contains(targetTaskName.ToUpper()))
-                    lBxTasks.Items.Add(task.Number.ToString() + "\t" + task.Name);
+                if (Maintenance.ShutdownRequested) return;
+                if (refreshCalendar) Form1Delegat.LoadRefreshForm(Statuses.ProgressBar.Use);
+                var selected = new HashSet<long>(table.CheckedItems.Where(r => r.Original != null).Select(r => r.Original.Number));
+                snapshot = TaskStore.ReadProject(taskFile, out people);
+                settings = BatchSettings.Read(taskFile);
+                table.Persons = people.Persons.Select(p => p.PersonFamaly).ToArray();
+                table.ProjectTree = settings.Tree;
+                var visibleIds = new HashSet<long>(Program.ListTasksAllPersonToShow.Tasks.Select(t => t.Number));
+                var rows = snapshot.Tasks.Where(t => visibleIds.Contains(t.Number) &&
+                    (personFilter == null || t.PersonFamaly == personFilter)).Select(TaskTableRow.FromTask).ToList();
+                listedNumbers = new HashSet<long>(rows.Select(r => r.Original.Number));
+                foreach (var row in rows) row.Checked = selected.Contains(row.Original.Number);
+                table.SetItems(rows); plan = null; uncertain = false;
+                lblStatus.Text = "Выберите задачи флажками для экспорта и групповых операций.";
+                SetControls();
             }
-        }
-        private void btnNewTask_Click(object sender, EventArgs e)
-        {
-            fmAddChangeTask fmAddTask = new fmAddChangeTask(Program.delegatLoadRefreshForm);
-            fmAddTask.SetCreateOrChange(CreateOrChange.Create);
-            fmAddTask.ShowDialog();
-            LoadLBxTasks();
-
-        }
-        public Button GetBtnChangeTask()
-        {
-            return btnChangeTask;
-        }
-        public Button GetBtnDeleteTask()
-        {
-            return btnDeleteTask;
-        }
-        public Button GetBtnNewTask()
-        {
-            return btnNewTask;
-        }
-        /// <summary>Проверяет, что выбранные номера присутствуют в показанном снимке.</summary>
-        private Dictionary<long, string> CaptureTargets(string[] items)
-        {
-            return TaskStore.Capture(Program.ListTasksAllPersonToSave,
-                items.Select(x => Convert.ToInt64(x.Split('\t')[0])));
-        }
-
-        /// <summary>Удаляет одну задачу по подтверждённому снимку, отсоединяя оставшихся непосредственных потомков.</summary>
-        private void btnDeleteTask_Click(object sender, EventArgs e)
-        {
-            if (lBxTasks.SelectedIndex == -1)
+            catch (Exception ex) when (IsRecoverable(ex))
             {
-                ThemedMessageBox.Show("Не выбрана задача.");
-                return;
-            }
-            long number = Convert.ToInt64(lBxTasks.SelectedItem.ToString().Split('\t')[0]);
-            long[] numbers = { number };
-            Dictionary<long, string> expected;
-            try { expected = TaskStore.CaptureDeletion(Program.ListTasksAllPersonToSave, numbers); }
-            catch (TaskConflictException ex) { ThemedMessageBox.Show(this, ex.Message); return; }
-            if (!ConfirmTaskDeletion(numbers, expected))
-                return;
-
-            this.Activate();
-            if (Program.SaveProgramData(() => TaskStore.DeleteWithDirectDependents(
-                Program.ListTasksAllPersonToSave, numbers, expected), expected) != Result.Sucess)
-            {
-                ThemedMessageBox.Show(this, Program.SaveFailureMessage);
-                return;
-            }
-            Program.fmMain.ShowProgressbarAndMakeRefresh();
-            Program.fmMain.EventRefreshFinished += ActionEventRefreshFinished;
-
-            void ActionEventRefreshFinished()
-            {
-                LoadLBxTasks();
-                Program.fmMain.EventRefreshFinished -= ActionEventRefreshFinished;
+                uncertain = true; ReportError("Не удалось обновить список", ex); SetControls();
             }
         }
 
-        /// <summary>Запрашивает выбор между отменой удаления и отсоединением непосредственных потомков.</summary>
-        /// <param name="numbers">Уникальные номера задач, выбранных для удаления.</param>
-        /// <param name="expected">Отпечатки удаляемых задач вместе с их остающимися потомками.</param>
-        private bool ConfirmTaskDeletion(ICollection<long> numbers, IDictionary<long, string> expected)
+        /// <summary>Сохраняет прежние быстрые фильтры по диапазону, просрочке, статусу и названию.</summary>
+        private bool Matches(TaskTableRow row)
         {
-            int dependents = expected.Count - numbers.Count;
-            string message;
-            if (dependents == 0)
-                message = numbers.Count == 1 ? "Удалить задачу №" + numbers.First() + "?"
-                    : "Удалить выбранные задачи (" + numbers.Count + ")?";
-            else
-                message = "Количество непосредственных потомков, остающихся в проекте: " + dependents + "." +
-                    "\n\nДа — удалить выбранные задачи и разорвать связи с этими потомками." +
-                    "\nНет — отменить удаление.\nДаты потомков останутся прежними.";
-            return ThemedMessageBox.Show(this, message, "Удаление задач", MessageBoxButtons.YesNo,
-                MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+            var task = row.Original;
+            if (task == null) return false;
+            if (cBxFilterByDate.Checked && (task.DateFinish < dTPFilterDateStart.Value.Date ||
+                task.DateStart > dTPFilterDateFinish.Value.Date)) return false;
+            if (cBxOverdue.Checked && !(task.DateFinish.Date < DateTime.Now.Date && task.Status != TaskStatus.Closed)) return false;
+            if (cBxNotStarted.Checked && !(task.DateStart.Date < DateTime.Now.Date && task.Status == TaskStatus.New)) return false;
+            if (statusFilter.SelectedIndex > 0 && (int)task.Status != statusFilter.SelectedIndex - 1) return false;
+            string text = tBxTargetTask.Text;
+            return task.Name.IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0 || task.Number.ToString().Contains(text);
         }
 
-        private void btnChangeTask_Click(object sender, EventArgs e)
+        /// <summary>Меняет только видимость, сохраняя выделение и черновики.</summary>
+        private void FilterChanged(object sender, EventArgs e)
         {
-            if (lBxTasks.SelectedIndex == -1)
+            if (table == null) return;
+            dTPFilterDateStart.Enabled = dTPFilterDateFinish.Enabled = cBxFilterByDate.Checked;
+            table.ApplyFilters();
+        }
+
+        /// <summary>Применяет подтверждённый ввод с расчётом зависимостей полного снимка.</summary>
+        /// <param name="rows">Строки подтверждённого редактирования.</param>
+        /// <param name="field">Логическое поле.</param>
+        /// <param name="value">Новое значение.</param>
+        /// <param name="mode">Способ пересчёта дат.</param>
+        private void ApplyEdit(TaskTableRow[] rows, int field, string value, TaskDateMode mode)
+        {
+            if (settings == null || uncertain || Maintenance.ShutdownRequested || Program.UserType != UserType.Admin) return;
+            try
             {
-                ThemedMessageBox.Show("Не выбрана задача.");
-                return;
-            }
-            fmAddChangeTask fmAddTask = new fmAddChangeTask();
-            fmAddTask.GhangeNamebtnCreateTask("Изменить");
-            fmAddTask.SetCreateOrChange(CreateOrChange.Change);
-            foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
-            {
-                if (task.Number == Convert.ToInt32(lBxTasks.SelectedItem.ToString().Split('\t')[0]))
+                var added = TaskTableDates.Edit(table.Items, rows, field, value, mode, false, snapshot, settings);
+                if (added.Length > 0)
                 {
-                    Program.Task = task;
-                    break;
+                    table.SetItems(table.Items.Concat(added));
+                }
+                QueuePreview();
+                if (added.Length > 0)
+                    ThemedMessageBox.Show(this, "В список добавлены связанные задачи для проверки (" + added.Length + ").");
+            }
+            catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Не удалось изменить параметр", ex); }
+        }
+
+        /// <summary>Пересчитывает план вне события завершения редактора.</summary>
+        private void QueuePreview()
+        {
+            plan = null; btnApply.Enabled = false;
+            if (previewPending || !IsHandleCreated) return;
+            previewPending = true;
+            BeginInvoke(new Action(() =>
+            {
+                previewPending = false;
+                if (!IsDisposed && !Disposing && !table.IsClosing && !uncertain) Recheck();
+            }));
+        }
+
+        /// <summary>Проверяет только изменённые строки, включая их зависимости в полной базе.</summary>
+        private void Recheck()
+        {
+            if (snapshot == null || uncertain) return;
+            try
+            {
+                plan = TaskTableBatch.Prepare(taskFile, table.Items, false, snapshot, people, settings, Program.TaskColor);
+                table.RefreshItems();
+                lblStatus.Text = plan.Changes.Count == 0 ? "Неподтверждённых изменений нет." :
+                    plan.Valid ? "Готово к применению: " + plan.Changes.Count + "; новых исполнителей: " + plan.NewPersons.Count :
+                    "Исправьте ошибки в столбце «Проверка».";
+                SetControls();
+            }
+            catch (Exception ex) when (IsRecoverable(ex))
+            { plan = null; ReportError("Ошибка проверки", ex); SetControls(); }
+        }
+
+        /// <summary>Состояние управления зависит от режима пользователя и установленного результата записи.</summary>
+        private void SetControls()
+        {
+            bool admin = Program.UserType == UserType.Admin && !uncertain && !Maintenance.ShutdownRequested;
+            table.Configure(false, admin);
+            btnNewTask.Enabled = btnChangeTask.Enabled = btnDeleteTask.Enabled = btnGroup.Enabled =
+                btnAddProjects.Enabled = btnColor.Enabled = btnProject.Enabled = admin;
+            btnApply.Enabled = admin && plan != null && plan.Valid;
+            btnCancelChanges.Enabled = admin && table.Items.Any(r => r.Dirty);
+            btnExport.Enabled = !uncertain; btnLocate.Enabled = !uncertain;
+        }
+
+        /// <summary>Текущие черновики нельзя незаметно заменить другой операцией базы или экспортом.</summary>
+        private bool ReadyForOtherAction()
+        {
+            table.FinishEdit();
+            if (uncertain || Maintenance.ShutdownRequested) return false;
+            if (!table.Items.Any(r => r.Dirty)) return true;
+            ThemedMessageBox.Show(this, "Сначала примените или отмените изменения в таблице.");
+            return false;
+        }
+
+        /// <summary>Применяет явный подтверждённый пакет к базе, а не к копии Excel.</summary>
+        private void ApplyChanges(object sender, EventArgs e)
+        {
+            table.FinishEdit(); Recheck();
+            if (plan == null || !plan.Valid || uncertain || Program.UserType != UserType.Admin || Maintenance.ShutdownRequested) return;
+            if (ThemedMessageBox.Show(this, "Сохранить изменения задач (" + plan.Changes.Count + ")?",
+                "Изменение задач", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
+                MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            var result = TaskTableBatch.Commit(plan);
+            if (result.Error == null && result.Status == BatchPublicationStatus.Published)
+            {
+                Reload(true); return;
+            }
+            uncertain = result.Status != BatchPublicationStatus.NotPublished || result.Error is TaskConflictException;
+            if (result.Error != null) BatchImportDiagnostics.Write("Редактор задач: " + result.Status + "; " + taskFile, result.Error);
+            lblStatus.Text = (result.Status != BatchPublicationStatus.NotPublished ? "Исход неизвестен или уже опубликован. НЕ повторяйте запись. Обновите список. " :
+                "Изменения не опубликованы. ") + result.Error?.Message;
+            ThemedMessageBox.Show(this, lblStatus.Text);
+            plan = null; SetControls();
+        }
+
+        /// <summary>Отмена черновика не изменяет базу.</summary>
+        private void CancelChanges(object sender, EventArgs e)
+        {
+            table.FinishEdit();
+            foreach (var row in table.Items) Array.Copy(row.Initial, row.Input, row.Input.Length);
+            table.SetItems(table.Items.Where(r => listedNumbers.Contains(r.Original.Number)));
+            Recheck();
+        }
+
+        /// <summary>Явное перечитывание базы после конфликтов и неопределённого результата.</summary>
+        private void RefreshList(object sender, EventArgs e)
+        {
+            table.FinishEdit();
+            if (!ConfirmDiscard()) return;
+            Reload(true);
+        }
+
+        /// <summary>Запрашивает подтверждение потери неподтверждённых изменений.</summary>
+        private bool ConfirmDiscard() => !table.Items.Any(r => r.Dirty) ||
+            ThemedMessageBox.Show(this, "Отменить неподтверждённые изменения?", "Список задач",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+
+        /// <summary>Сохраняет прежний редактор создания задач.</summary>
+        private void NewTask(object sender, EventArgs e)
+        {
+            if (!ReadyForOtherAction() || Program.UserType != UserType.Admin) return;
+            using (var dialog = new fmAddChangeTask(Program.delegatLoadRefreshForm))
+            { dialog.SetCreateOrChange(CreateOrChange.Create); dialog.ShowDialog(this); }
+            Reload(true);
+        }
+
+        /// <summary>Открывает штатный редактор активной задачи с исходным снимком.</summary>
+        private void ChangeTask(object sender, EventArgs e)
+        {
+            if (!ReadyForOtherAction() || Program.UserType != UserType.Admin || table.Current == null) return;
+            Program.Task = table.Current.Original;
+            using (var dialog = new fmAddChangeTask())
+            { dialog.GhangeNamebtnCreateTask("Изменить"); dialog.SetCreateOrChange(CreateOrChange.Change); dialog.ShowDialog(this); }
+            Reload(true);
+        }
+
+        /// <summary>Возвращает отмеченные флажками строки; групповые операции никогда не захватывают невыбранные.</summary>
+        private TaskTableRow[] Selected() => table.CheckedItems.ToArray();
+
+        /// <summary>Применяет параметры существующего группового редактора к черновику отмеченных задач.</summary>
+        private void GroupChange(object sender, EventArgs e)
+        {
+            if (Program.UserType != UserType.Admin || uncertain || Maintenance.ShutdownRequested) return;
+            table.FinishEdit();
+            var rows = Selected();
+            if (rows.Length == 0) { ThemedMessageBox.Show(this, "Отметьте задачи флажками."); return; }
+            using (var dialog = new fmAddChangeTask(Program.delegatLoadRefreshForm))
+            {
+                dialog.GhangeNamebtnCreateTask("Изменить выбранные задачи");
+                dialog.SetCreateOrChange(CreateOrChange.ChangeToSelectTasks);
+                dialog.ShowDialog(this);
+                if (dialog.ClickButton != ClickButton.Aplly) return;
+                foreach (var row in rows)
+                {
+                    if (dialog.GetPriority().Enabled) row.Input[10] = dialog.GetPriority().Value.ToString();
+                    if (dialog.GetStatus().Enabled) row.Input[9] = dialog.GetStatus().Text;
+                    if (dialog.GetColor().Enabled) row.Input[8] = TaskTableRow.ColorText(dialog.GetColor().BackColor);
+                    if (dialog.GetProject().Enabled) row.Input[7] = TaskProjectPaths.Format(dialog.TreeProjects);
+                    if (dialog.GetPerson().Enabled) row.Input[5] = dialog.GetPerson().Text;
                 }
             }
-            fmAddTask.ShowDialog();
-            //Dals.WriteObjectToMainPathFile(Constants.TASKS_BIN, Program.ListTasksAllPersonToSave);
-            LoadLBxTasks();
+            Recheck();
         }
 
-
-        public void textBox1_TextChanged(object sender, EventArgs e)
+        /// <summary>Назначает проект или цвет активной либо отмеченной группе.</summary>
+        private void EditSpecial(int field)
         {
-            LoadLBxTasks();
+            if (Program.UserType != UserType.Admin || uncertain || settings == null || Maintenance.ShutdownRequested) return;
+            table.FinishEdit();
+            var rows = Selected();
+            if (rows.Length == 0 && table.Current != null) rows = new[] { table.Current };
+            EditSpecialFor(field, rows);
         }
 
-        private void fmTasks_FormClosed(object sender, FormClosedEventArgs e)
+        /// <summary>Использует штатный диалог для переданных строк.</summary>
+        private void EditSpecialFor(int field, TaskTableRow[] rows)
         {
-
+            if (Program.UserType != UserType.Admin || uncertain || settings == null || Maintenance.ShutdownRequested) return;
+            try { if (fmExcelImport.EditGroupValue(this, rows, field, settings, Program.TaskColor)) Recheck(); }
+            catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Не удалось изменить параметр", ex); }
         }
 
-        private void button1_Click(object sender, EventArgs e)
-        {
+        /// <summary>Заменяет выбранные ветви в черновике.</summary>
+        private void ChooseProjects(object sender, EventArgs e) => EditSpecial((int)TaskField.Project);
+        /// <summary>Назначает цвет в черновике.</summary>
+        private void ChooseColor(object sender, EventArgs e) => EditSpecial((int)TaskField.Color);
 
-            Form1 form1 = this.Form1Delegat.SetForm1();
-            if (lBxTasks.SelectedIndex == -1)
+        /// <summary>Добавляет ветви к прежним отметкам, а не заменяет принадлежность задачи.</summary>
+        private void AddProjects(object sender, EventArgs e)
+        {
+            if (Program.UserType != UserType.Admin || uncertain || settings == null || Maintenance.ShutdownRequested) return;
+            table.FinishEdit();
+            var rows = Selected();
+            if (rows.Length == 0) { ThemedMessageBox.Show(this, "Отметьте задачи флажками."); return; }
+            try
             {
-                ThemedMessageBox.Show("Не выбрана задача.");
-                return;
+                string paths;
+                if (!TaskProjectPaths.Choose(this, settings.Tree, "", out paths) || paths.Length == 0) return;
+                foreach (var row in rows)
+                    row.Input[7] = string.IsNullOrEmpty(row.Input[7]) ? paths : row.Input[7] + ";" + paths;
+                Recheck();
             }
+            catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Не удалось добавить проекты", ex); }
+        }
 
-            foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
+        /// <summary>Удаляет активную задачу или отмеченную группу только из базы после подтверждения.</summary>
+        private void DeleteTasks(object sender, EventArgs e)
+        {
+            if (!ReadyForOtherAction() || Program.UserType != UserType.Admin) return;
+            var selected = Selected();
+            if (selected.Length == 0 && table.Current != null) selected = new[] { table.Current };
+            var numbers = selected.Select(r => r.Original.Number).Distinct().ToArray();
+            if (numbers.Length == 0) return;
+            try
             {
-                if (task.Number == Convert.ToInt32(lBxTasks.SelectedItem.ToString().Split('\t')[0]))
+                var expected = TaskStore.CaptureDeletion(snapshot, numbers);
+                int dependents = expected.Count - numbers.Length;
+                int hidden = selected.Count(r => !table.VisibleItems.Contains(r));
+                string message = "Удалить задачи из базы (" + numbers.Length + ")?";
+                if (hidden > 0) message += "\nСреди них скрыто текущими фильтрами: " + hidden + ".";
+                if (dependents > 0) message += "\nБудут разорваны связи непосредственных потомков: " + dependents + ". Даты сохранятся.";
+                if (ThemedMessageBox.Show(this, message, "Удаление задач", MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                Result result = Program.SaveProgramData(() => TaskStore.DeleteWithDirectDependents(
+                    Program.ListTasksAllPersonToSave, numbers, expected), expected);
+                if (result != Result.Sucess)
                 {
-                    Program.Task = task;
-                    break;
+                    if (result == Result.Error) { uncertain = true; SetControls(); }
+                    ThemedMessageBox.Show(this, Program.SaveFailureMessage); return;
                 }
+                Reload(true);
             }
-            form1.ScrollToDate(Program.Task.DateStart.Date);
-            foreach (TaskButton tButton in Program.ListTaskButtons.TaskButtons)
-            {
-                if (tButton.Task == Program.Task)
-                {
-                    tButton.SelectAllButtons();
-                    break;
-                }
-            }
-            this.Close();
+            catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Не удалось удалить задачи", ex); }
         }
 
-        private void lBxTasks_SelectedIndexChanged(object sender, EventArgs e)
+        /// <summary>Переходит к сохранённой активной задаче в календаре.</summary>
+        private void Locate(object sender, EventArgs e)
         {
-            if (lBxTasks.SelectedIndex == -1)
-                return;
-            foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
-            {
-                if (task.Number == Convert.ToInt32(lBxTasks.SelectedItem.ToString().Split('\t')[0]))
-                {
-                    tBxPerson.Text = task.PersonFamaly;
-                    tBxStatus.Text = GetStatusInRus(task.Status.ToString()).Replace('_', ' ');
-                    tBxDateStart.Text = task.DateStart.ToString("dd  MMMM yyyy");
-                    tBxDateFinish.Text = task.DateFinish.ToString("dd  MMMM yyyy");
-                    return;
-                }
-            }
-        }
-        private string GetStatusInRus(string statusInEng)
-        {
-            return ((TaskStatusRus)Enum.Parse(typeof(TaskStatus), statusInEng, true)).ToString();
+            if (!ReadyForOtherAction() || table.Current == null) return;
+            long id = table.Current.Original.Number;
+            var task = Program.ListTasksAllPersonToSave.Tasks.FirstOrDefault(t => t.Number == id);
+            if (task == null) { ThemedMessageBox.Show(this, "Обновите список."); return; }
+            Program.Task = task; Form1Delegat.ScrollToDate(task.DateStart.Date);
+            var button = Program.ListTaskButtons.TaskButtons.FirstOrDefault(t => t.Task.Number == id);
+            if (button != null) button.SelectAllButtons();
+            Close();
         }
 
-        private void cBxFilterByDate_CheckedChanged(object sender, EventArgs e)
+        /// <summary>Экспортирует исключительно отмеченные задачи, в том числе скрытые табличными фильтрами.</summary>
+        private void Export(object sender, EventArgs e)
         {
-            if (cBxFilterByDate.Checked)
-            {
-                dTPFilterDateStart.Enabled = true;
-                dTPFilterDateFinish.Enabled = true;
-                cBxNotStarted.Checked = false;
-                cBxOverdue.Checked = false;
-            }
-            if (!cBxFilterByDate.Checked)
-            {
-                dTPFilterDateStart.Enabled = false;
-                dTPFilterDateFinish.Enabled = false;
-            }
-            LoadLBxTasks();
+            if (!ReadyForOtherAction()) return;
+            var rows = Selected();
+            if (rows.Length == 0) { ThemedMessageBox.Show(this, "Отметьте задачи для экспорта флажками."); return; }
+            int hidden = rows.Length - table.VisibleItems.Count(r => r.Checked);
+            if (hidden > 0 && ThemedMessageBox.Show(this, "Экспортировать выбранные задачи (" + rows.Length +
+                "), включая скрытые фильтрами (" + hidden + ")?", "Экспорт", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            var export = new ListTasks(); export.SetTasks(rows.Select(r => r.Original).ToList());
+            string path = Path.Combine(Path.GetDirectoryName(taskFile), DateTime.Now.Date.ToString("dd MMMM yyyy") + ".xlsm");
+            bool overwrite = File.Exists(path);
+            if (overwrite && ThemedMessageBox.Show(this, "Заменить существующую книгу?\n" + path, "Экспорт",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            ExportSelected(path, export, overwrite);
+        }
 
-        }
-        private void dTPFilterDateStart_ValueChanged(object sender, EventArgs e)
+        /// <summary>Записывает книгу в рабочем потоке; все сообщения и открытие результата выполняет UI-поток.</summary>
+        /// <param name="path">Целевой путь книги Excel.</param>
+        /// <param name="export">Снимок точно выбранных задач.</param>
+        /// <param name="overwrite">Подтверждённая замена существующей книги.</param>
+        private void ExportSelected(string path, ListTasks export, bool overwrite)
         {
-            LoadLBxTasks();
-        }
-        private void dTPFilterDateFinish_ValueChanged(object sender, EventArgs e)
-        {
-            LoadLBxTasks();
-        }
-        /// <summary>Выполняет экспорт в Excel в отдельном STA-потоке, оставляя окно прогресса в UI-потоке.</summary>
-        private void button1_Click_1(object sender, EventArgs e)
-        {
-            string[] targetItems = GetTargetItems();
-            Exception exportError = null;
-            bool workerStarted = false;
-            using (fmProgressBar progressForm = new fmProgressBar())
+            Exception exportError = null; bool workerStarted = false;
+            using (var progressForm = new fmProgressBar())
             {
                 progressForm.SetTextMessege("Идет формирование файла Excel");
-                Thread worker = new Thread(() =>
+                var worker = new Thread(() =>
                 {
-                    try
-                    {
-                        WriteItemsToExcell(targetItems);
-                    }
-                    catch (Exception ex)
-                    {
-                        exportError = ex;
-                        Trace.WriteLine("TimeSchedule Excel export failed: " + ex);
-                    }
+                    try { Dals.ExelWriteListTasks(path, export, overwrite); }
+                    catch (Exception ex) when (IsRecoverable(ex)) { exportError = ex; Trace.WriteLine("TimeSchedule Excel export failed: " + ex); }
                     finally
                     {
-                        try
-                        {
-                            progressForm.BeginInvoke(new Action(progressForm.Close));
-                        }
-                        catch (InvalidOperationException ex)
-                        {
-                            Trace.WriteLine("TimeSchedule Excel progress window already closed: " + ex);
-                        }
+                        try { progressForm.BeginInvoke(new Action(progressForm.Close)); }
+                        catch (InvalidOperationException ex) { Trace.WriteLine("TimeSchedule Excel progress window closed: " + ex); }
                     }
                 });
                 worker.IsBackground = true;
-                worker.SetApartmentState(ApartmentState.STA);
-                progressForm.Shown += (s, args) =>
+                progressForm.Shown += (s, e) =>
                 {
-                    try
-                    {
-                        worker.Start();
-                        workerStarted = true;
-                    }
-                    catch (Exception ex)
-                    {
-                        exportError = ex;
-                        Trace.WriteLine("TimeSchedule Excel export worker failed to start: " + ex);
-                        progressForm.Close();
-                    }
+                    try { worker.Start(); workerStarted = true; }
+                    catch (Exception ex) when (IsRecoverable(ex)) { exportError = ex; progressForm.Close(); }
                 };
                 progressForm.ShowDialog(this);
-                if (workerStarted)
-                    worker.Join();
+                if (workerStarted) worker.Join();
             }
-            if (exportError != null)
-                ThemedMessageBox.Show(this, "Не удалось сформировать файл Excel.\n\n" + exportError.Message,
-                    "Ошибка экспорта", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            if (exportError != null) { ReportError("Не удалось сформировать файл Excel", exportError); return; }
+            if (!workerStarted || Maintenance.ShutdownRequested) return;
+            if (ThemedMessageBox.Show(this, "Книга сохранена: " + path + "\nОткрыть её?", "Экспорт",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+            try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+            catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Книга сохранена, но не открылась", ex); }
         }
 
-        private string[] GetTargetItems()
+        /// <summary>Записывает диагностическую причину и отображает её пользователю.</summary>
+        private void ReportError(string title, Exception ex)
         {
-            string[] targetItems;
-            if (chkMultySelectTask.Checked)
-            {
-                targetItems = new string[lBxTasks.SelectedItems.Count];
-                lBxTasks.SelectedItems.CopyTo(targetItems, 0);
-            }
-            else
-            {
-                targetItems = new string[lBxTasks.Items.Count];
-                lBxTasks.Items.CopyTo(targetItems, 0);
-            }
-
-            return targetItems;
+            Trace.WriteLine("TimeSchedule task list: " + ex);
+            ThemedMessageBox.Show(this, title + ": " + ex.Message);
         }
-        private void WriteItemsToExcell(string[] targetItems)
-        {
 
-            var listTaskNumber = new List<long>();
-            foreach (string item in targetItems)
+        /// <summary>Не преобразует критические исключения процесса в штатный отказ.</summary>
+        private static bool IsRecoverable(Exception ex) => !(ex is OutOfMemoryException) &&
+            !(ex is AccessViolationException) && !(ex is ThreadAbortException) && !(ex is StackOverflowException);
+
+        /// <summary>Обычный выход требует подтверждения отмены черновика; обслуживание закрывает без запроса.</summary>
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            base.OnFormClosing(e);
+            if (!Maintenance.ShutdownRequested && !e.Cancel)
+            { table.FinishEdit(); if (!ConfirmDiscard()) e.Cancel = true; }
+            if (!e.Cancel)
             {
-                listTaskNumber.Add(Convert.ToInt32(item.ToString().Split('\t')[0]));
-            }
-            var listTaskForWrite = new ListTasks();
-            foreach (long taskNumber in listTaskNumber)
-            {
-                foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
+                try { table.PrepareToClose(); }
+                catch (InvalidOperationException ex)
                 {
-                    if (task.Number == taskNumber)
-                    {
-                        listTaskForWrite.AddTask(task);
-                        break;
-                    }
+                    e.Cancel = true;
+                    if (!Maintenance.ShutdownRequested) ThemedMessageBox.Show(this, "Не удалось закрыть таблицу: " + ex.Message);
                 }
             }
-            string excelFileNameToSave = DateTime.Now.Date.ToString("dd MMMM yyyy") + ".xlsm";
-            Dals.ExelWriteListTasks(Dals.ProjectFolderPath + "\\" + excelFileNameToSave, listTaskForWrite);
-        }
-
-        public List<TaskStatus> TaskStatuses
-        {
-            get;
-            private set;
-        } = new List<TaskStatus>();
-        private void cBxStatus_Click(object sender, EventArgs e)
-        {
-            LoadListStatuses();
-            LoadLBxTasks();
-        }
-        /// <summary>Показывает выбор статусов, обновляет фильтр и освобождает диалог вместе с его подписками.</summary>
-        private void LoadListStatuses()
-        {
-            using (fmtreeView fmtreeView = new fmtreeView())
-            {
-                fmtreeView.Text = "Выберите статусы";
-                TreeView treeView = fmtreeView.GetTreeView();
-                treeView.CheckBoxes = true;
-                bool isChecked = fmtreeView.GetIsChecked();
-                treeView.Nodes.Add(new TreeNode("Все"));
-
-                treeView.NodeMouseClick += TreeView_NodeMouseClick;
-                void TreeView_NodeMouseClick(object senderTree, TreeNodeMouseClickEventArgs tree)
-                {
-                    if (isChecked)
-                    {
-                        foreach (TreeNode node in tree.Node.Nodes)
-                        {
-                            node.Checked = tree.Node.Checked;
-                        }
-                        if (tree.Node.Parent != null)
-                        {
-                            bool isNodeChecked = true;
-                            foreach (TreeNode node in tree.Node.Parent.Nodes)
-                            {
-                                isNodeChecked &= node.Checked;
-                            }
-                            tree.Node.Parent.Checked = isNodeChecked;
-                        }
-                        isChecked = false;
-                    }
-                }
-                treeView.BeforeCollapse += TreeView_BeforeCollapse; ;
-                treeView.BeforeCheck += TreeView_BeforeCheck;
-                foreach (int element in Enum.GetValues(typeof(TaskStatusRus)))
-                {
-                    treeView.Nodes[0].Nodes.Add(new TreeNode(
-                        ((TaskStatusRus)element).ToString().Replace('_', ' ')));
-                }
-                foreach (TreeNode treeNode in treeView.Nodes[0].Nodes)
-                {
-                    if (TaskStatuses.Contains((TaskStatus)Enum.Parse(
-                                        typeof(TaskStatusRus),
-                                        treeNode.Text.Replace(' ', '_'),
-                                        true)))
-                    {
-                        treeNode.Checked = true;
-                    }
-                }
-                void TreeView_BeforeCollapse(object senderTree, TreeViewCancelEventArgs tree)
-                {
-                    tree.Cancel = true;
-                }
-                void TreeView_BeforeCheck(object sensenderTreeder, TreeViewCancelEventArgs tree)
-                {
-                    isChecked = true;
-                }
-                treeView.ExpandAll();
-                var listStatuses = new List<TaskStatus>();
-                fmtreeView.ShowDialog();
-                if (fmtreeView.BtnClick == BtnClick.ok)
-                {
-                    TaskStatuses.Clear();
-                    string allCheckedStatuses = string.Empty;
-                    foreach (TreeNode node in treeView.Nodes[0].Nodes)
-                    {
-                        if (node.Checked)
-                        {
-                            if (allCheckedStatuses != string.Empty)
-                                allCheckedStatuses += ", ";
-                            allCheckedStatuses += node.Text;
-                            TaskStatuses.Add
-                                (
-                                    (TaskStatus)Enum.Parse(
-                                        typeof(TaskStatusRus),
-                                        node.Text.Replace(' ', '_'),
-                                        true)
-                                );
-                        }
-                    }
-                    tBxStatusesFilter.Text = allCheckedStatuses;
-                }
-            }
-        }
-        private void cBxFilterByStatus_CheckedChanged(object sender, EventArgs e)
-        {
-            if (cBxFilterByStatus.Checked)
-            {
-                tBxStatusesFilter.Enabled = true;
-                btnFilter.Enabled = true;
-                NeedCheckStatus = NeedCheckStatus.Need;
-                cBxNotStarted.Checked = false;
-                cBxOverdue.Checked = false;
-                LoadListStatuses();
-            }
-            if (!cBxFilterByStatus.Checked)
-            {
-                tBxStatusesFilter.Enabled = false;
-                btnFilter.Enabled = false;
-                NeedCheckStatus = NeedCheckStatus.Nedlessly;
-                TaskStatuses.Clear();
-                tBxStatusesFilter.Text = "";
-            }
-            LoadLBxTasks();
-        }
-
-        private void btnFilter_Click(object sender, EventArgs e)
-        {
-            LoadListStatuses();
-            LoadLBxTasks();
-        }
-
-        private void label6_Click(object sender, EventArgs e)
-        {
-
-        }
-
-        private void cBxOverdue_CheckedChanged(object sender, EventArgs e)
-        {
-            if (cBxOverdue.Checked)
-            {
-                cBxFilterByStatus.Checked = false;
-                cBxFilterByDate.Checked = false;
-                cBxNotStarted.Checked = false;
-            }
-            LoadLBxTasks();
-        }
-
-        private void cBxNotStarted_CheckedChanged(object sender, EventArgs e)
-        {
-            if (cBxNotStarted.Checked)
-            {
-                cBxFilterByStatus.Checked = false;
-                cBxFilterByDate.Checked = false;
-                cBxOverdue.Checked = false;
-            }
-            LoadLBxTasks();
-        }
-
-        /// <summary>Применяет массовые изменения к проверенному набору задач одной транзакцией.</summary>
-        private void ChangeSelectTasks_Click(object sender, EventArgs e)
-        {
-
-            string[] selected = GetTargetItems();
-            Dictionary<long, string> expected;
-            try { expected = CaptureTargets(selected); }
-            catch (TaskConflictException ex) { ThemedMessageBox.Show(ex.Message); return; }
-            fmAddChangeTask fmChangeTask = new fmAddChangeTask(Program.delegatLoadRefreshForm);
-            fmChangeTask.GhangeNamebtnCreateTask("Изменить для \n выбранных задач");
-            fmChangeTask.SetCreateOrChange(CreateOrChange.ChangeToSelectTasks);
-            fmChangeTask.ShowDialog();
-            if (fmChangeTask.ClickButton == ClickButton.Aplly)
-            {
-                if (Program.SaveProgramData(ChangeTasks, expected) != Result.Sucess)
-                {
-                    ThemedMessageBox.Show(Program.SaveFailureMessage);
-                    fmChangeTask.ShowDialog();
-                    return;
-                }
-                LoadLBxTasks();
-                Program.fmMain.ShowProgressbarAndMakeRefresh();
-            }
-
-            void ChangeTasks()
-            {
-                foreach (string itemLbx in selected)
-                {
-                    foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
-                    {
-                        if (task.Number == Convert.ToInt32(itemLbx.ToString().Split('\t')[0]))
-                        {
-                            if (fmChangeTask.GetPriority().Enabled)
-                                task.SetPriority((int)fmChangeTask.GetPriority().Value);
-                            if (fmChangeTask.GetStatus().Enabled)
-                            {
-                                task.SetTaskStatus((TaskStatus)Enum.Parse(
-                                            typeof(TaskStatusRus),
-                                            fmChangeTask.GetStatus().Text.Replace(' ', '_'),
-                                            true
-                                            ));
-                            }
-                            if (fmChangeTask.GetColor().Enabled)
-                            {
-                                task.SetTaskColor(fmChangeTask.GetColor().BackColor);
-                            }
-                            if (fmChangeTask.GetProject().Enabled)
-                            {
-                                task.SetTreeProject(fmChangeTask.TreeProjects);
-                            }
-                            if (fmChangeTask.GetPerson().Enabled)
-                            {
-                                task.SetPersonFamaly(fmChangeTask.GetPerson().Text);
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-
-        private void chkMultySelectTask_CheckedChanged(object sender, EventArgs e)
-        {
-            if (chkMultySelectTask.Checked)
-            {
-                butDeleteTaskInlBx.Text = "Удалить выделенные\nзадачи в списке";
-                btnChangeToSelectTasks.Text = "Изменить выделенные\nзадачи в списке";
-                butOpenTaskInExcell.Text = "Открыть выделенные\nзадачи в Excel";
-                butAddProjectToSelectTasks.Text = "Добавить проекты\nвыделенным задачам\nсписка";
-                btnChangeTask.Enabled = false;
-                btnDeleteTask.Enabled = false;
-                lBxTasks.SelectionMode = SelectionMode.MultiExtended;
-            }
-            if (!chkMultySelectTask.Checked)
-            {
-                butDeleteTaskInlBx.Text = "Удалить все\nзадачи из списка";
-                btnChangeToSelectTasks.Text = "Изменить все\nзадачи в списке";
-                butOpenTaskInExcell.Text = "Открыть в Excel\nвсе задачи списка";
-                butAddProjectToSelectTasks.Text = "Добавить проекты\nвсем задачам списка";
-                btnChangeTask.Enabled = true;
-                btnDeleteTask.Enabled = true;
-                lBxTasks.SelectionMode = SelectionMode.One;
-            }
-        }
-
-        /// <summary>Удаляет выбранные задачи одной операцией, отсоединяя не удаляемых вместе с ними потомков.</summary>
-        private void butDeleteTaskInlBx_Click(object sender, EventArgs e)
-        {
-            long[] numbers = GetTargetItems().Select(item =>
-                Convert.ToInt64(item.Split('\t')[0])).Distinct().ToArray();
-            if (numbers.Length == 0)
-                return;
-
-            Dictionary<long, string> expected;
-            try { expected = TaskStore.CaptureDeletion(Program.ListTasksAllPersonToSave, numbers); }
-            catch (TaskConflictException ex) { ThemedMessageBox.Show(this, ex.Message); return; }
-            if (!ConfirmTaskDeletion(numbers, expected))
-                return;
-
-            this.Activate();
-            if (Program.SaveProgramData(() => TaskStore.DeleteWithDirectDependents(
-                Program.ListTasksAllPersonToSave, numbers, expected), expected) != Result.Sucess)
-            {
-                ThemedMessageBox.Show(this, Program.SaveFailureMessage);
-                return;
-            }
-            Form1 form1 = this.Form1Delegat.SetForm1();
-            form1.LoadRefreshForm(Statuses.ProgressBar.Use);
-            LoadLBxTasks();
-        }
-
-        /// <summary>Добавляет проекты выбранным задачам без перезаписи чужих изменений.</summary>
-        private void butAddProjectToSelectTasks_Click(object sender, EventArgs e)
-        {
-            string[] targetItems = GetTargetItems();
-            Dictionary<long, string> expected;
-            try { expected = CaptureTargets(targetItems); }
-            catch (TaskConflictException ex) { ThemedMessageBox.Show(ex.Message); return; }
-            fmProjectTree fmProjectTree = new fmProjectTree();
-            fmProjectTree.StartPosition = FormStartPosition.CenterParent;
-            TreeProjects patternTtreeProjects = TreeProjects.GetMainTree();
-            fmProjectTree.SetTreeView(patternTtreeProjects);
-            fmProjectTree.GetTreeView().Nodes[0].Expand();
-            fmProjectTree.SetHasLoad(HasLoad.Yes);
-            fmProjectTree.ShowDialog();
-            if (fmProjectTree.ClickButton != ClickButton.Aplly)
-            {
-                return; 
-            }
-            patternTtreeProjects.SetTreeViewProjects(fmProjectTree.projectTreeView);
-            if (Program.SaveProgramData(() =>
-            {
-                foreach (string itemLbx in targetItems)
-                {
-                    foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
-                {
-                    if (task.Number == Convert.ToInt32(itemLbx.ToString().Split('\t')[0]))
-                    {
-                        task.GetTreeProjects().SetTreeViewProjects(
-                        TreeProjects.AddCheckedFromListNodeToResultListNode(task.GetTreeProjects().ListTreeNode, patternTtreeProjects.ListTreeNode));
-                        break;
-                    }
-                }
-                }
-            }, expected) != Result.Sucess)
-            {
-                ThemedMessageBox.Show(Program.SaveFailureMessage);
-                return;
-            }
-            LoadLBxTasks();
-            Program.fmMain.SetForm1().LoadRefreshForm(Statuses.ProgressBar.Use);
         }
     }
 }
