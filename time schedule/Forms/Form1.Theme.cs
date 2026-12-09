@@ -41,6 +41,10 @@ namespace time_schedule
         private Panel mainCalendarGridTopLine;
         /// <summary>Скрывает за пределами сетки лишнюю ширину фона шапки дат.</summary>
         private Panel mainCalendarHeaderEdge;
+#if DEBUG
+        /// <summary>Метка начала изменения цвета сетки для однократного измерения первого Paint.</summary>
+        private long activationGridStartedAt;
+#endif
 
         /// <summary>Подключает заголовок, меню, кнопки и выбор темы к действующей главной форме.</summary>
         private void InitializeMainTheme()
@@ -222,19 +226,9 @@ namespace time_schedule
         /// <summary>Оформляет только общие поверхности и элементы навигации.</summary>
         private void ApplyMainTheme()
         {
-            ThemePalette palette = ThemeManager.Palette;
-            if (mainCalendarGridEndLine != null && !mainCalendarGridEndLine.IsDisposed)
-                mainCalendarGridEndLine.BackColor = ThemeVisuals.CalendarGrid;
-            if (mainCalendarGridRightLine != null && !mainCalendarGridRightLine.IsDisposed)
-                mainCalendarGridRightLine.BackColor = ThemeVisuals.CalendarHeaderLine;
-            if (mainCalendarGridLeftLine != null && !mainCalendarGridLeftLine.IsDisposed)
-                mainCalendarGridLeftLine.BackColor = ThemeVisuals.CalendarHeaderLine;
-            if (mainCalendarGridTopLine != null && !mainCalendarGridTopLine.IsDisposed)
-                mainCalendarGridTopLine.BackColor = ThemeVisuals.CalendarHeaderLine;
-            if (mainCalendarHeaderEdge != null && !mainCalendarHeaderEdge.IsDisposed)
-                mainCalendarHeaderEdge.BackColor = palette.Window;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             BackColor = palette.Window;
-            ForeColor = palette.Text;
+            ApplyMainSurfaceColors(palette);
             menuStrip1.BackColor = palette.Window;
             menuStrip1.ForeColor = palette.Text;
             MainThemeMenuRenderer menuRenderer = new MainThemeMenuRenderer(palette, true);
@@ -247,10 +241,6 @@ namespace time_schedule
             cBxShowTask.BackColor = palette.Surface;
             cBxShowTask.ForeColor = palette.Text;
             cBxShowTask.ApplyTheme();
-            plMain.BackColor = palette.Window;
-            pBForLine.BackColor = palette.Window;
-            plPersonButton.BackColor = palette.Window;
-            plForDate.BackColor = palette.Surface;
             ApplyCalendarTheme();
             UpdateMainCalendarGridEndLine();
             ThemeControlStyler.Apply(cBxSeetingsProjects, null);
@@ -261,6 +251,52 @@ namespace time_schedule
                 button1, button2, btnSetings, minusFiveDay, addFiveDays, bTnToDay, NewRefresh, btnNewTask
             }) ThemeControlStyler.Apply(button, null);
             menuStrip1.Invalidate();
+        }
+
+        /// <summary>Цвета главных поверхностей независимо от геометрии календаря.</summary>
+        /// <param name="palette">Цвета текущего состояния главного окна.</param>
+        private void ApplyMainSurfaceColors(ThemePalette palette)
+        {
+            if (mainCalendarGridEndLine != null && !mainCalendarGridEndLine.IsDisposed)
+                mainCalendarGridEndLine.BackColor = ThemeVisuals.CalendarGridFor(palette);
+            if (mainCalendarGridRightLine != null && !mainCalendarGridRightLine.IsDisposed)
+                mainCalendarGridRightLine.BackColor = ThemeVisuals.CalendarHeaderLineFor(palette);
+            if (mainCalendarGridLeftLine != null && !mainCalendarGridLeftLine.IsDisposed)
+                mainCalendarGridLeftLine.BackColor = ThemeVisuals.CalendarHeaderLineFor(palette);
+            if (mainCalendarGridTopLine != null && !mainCalendarGridTopLine.IsDisposed)
+                mainCalendarGridTopLine.BackColor = ThemeVisuals.CalendarHeaderLineFor(palette);
+            if (mainCalendarHeaderEdge != null && !mainCalendarHeaderEdge.IsDisposed)
+                mainCalendarHeaderEdge.BackColor = palette.Window;
+            ForeColor = palette.Text;
+            plMain.BackColor = palette.Window;
+            pBForLine.BackColor = palette.Window;
+            plPersonButton.BackColor = palette.Window;
+            plForDate.BackColor = palette.Surface;
+            lblProjects.ForeColor = palette.Text;
+        }
+
+        /// <summary>Перекрашивает существующий календарь без чтения задач, изменения размера или подписок.</summary>
+        /// <param name="previous">Предыдущее состояние окна.</param>
+        /// <param name="palette">Цвета нового состояния окна.</param>
+        internal override void OnWindowPaletteChanged(ThemePalette previous, ThemePalette palette)
+        {
+#if DEBUG
+            activationGridStartedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+            ApplyMainSurfaceColors(palette);
+            if (canvasPilotTaskMenu != null) ThemeContainerControls.RefreshMenuColors(canvasPilotTaskMenu, palette);
+            cBxShowTask.BackColor = palette.Surface;
+            cBxShowTask.ForeColor = palette.Text;
+            foreach (Control control in plPersonButton.Controls)
+                if (control is Button button && !button.IsDisposed)
+                    ApplyPersonColors(button, palette);
+            foreach (Control control in plForDate.Controls)
+                if (control is TextBox date)
+                {
+                    date.BackColor = previous.Translate(date.BackColor, palette);
+                    date.ForeColor = palette.Text;
+                }
+            RepaintCalendarGrid(palette);
         }
 
         /// <summary>Согласует обычные и вложенные меню, не меняя содержимое и обработчики.</summary>
@@ -296,7 +332,7 @@ namespace time_schedule
         /// <summary>Обновляет цвета уже созданных ячеек и растровой сетки без пересоздания задач.</summary>
         private void ApplyCalendarTheme()
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             if (Program.ListPersonButton != null)
                 foreach (PersonButton person in Program.ListPersonButton.PersonButtons)
                     ApplyPersonTheme(person.Button);
@@ -305,13 +341,22 @@ namespace time_schedule
                 foreach (DateTextBox date in Program.PoolTextBox.ListTextBoxes)
                     if (date.HasCreatedTextBox)
                         ApplyDateTheme(date);
+            RepaintCalendarGrid(palette);
+        }
+
+        /// <summary>Перерисовывает сетку; штатный виртуальный календарь не создаёт новый растр.</summary>
+        /// <param name="palette">Цвета сетки данного окна.</param>
+        private void RepaintCalendarGrid(ThemePalette palette)
+        {
             if (pBForLine.Image != null && Bmp != null &&
                 ReferenceEquals(pBForLine.Image, Bmp) && !calendarVirtualViewport)
             {
                 using (Graphics graphics = Graphics.FromImage(Bmp))
+                {
                     graphics.Clear(palette.Window);
-                LoadHorizontLine();
-                DrowVerticalLines();
+                    DrawHorizontalGridLines(graphics);
+                    DrawVerticalGridLines(graphics);
+                }
             }
             pBForLine.Invalidate();
             plForDate.Invalidate();
@@ -338,17 +383,25 @@ namespace time_schedule
         /// <summary>Применяет палитру к заголовку сотрудника без изменения события Click.</summary>
         private void ApplyPersonTheme(Button button)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             button.UseVisualStyleBackColor = false;
-            button.BackColor = ThemeVisuals.PersonBackground;
-            button.ForeColor = palette.Text;
             button.FlatAppearance.BorderSize = 0;
-            button.FlatAppearance.MouseOverBackColor = palette.ButtonHover;
-            button.FlatAppearance.MouseDownBackColor = palette.ButtonPressed;
+            ApplyPersonColors(button, palette);
             button.Font = mainThemeFont;
             button.Paint -= PaintPersonTableCell;
             button.Paint += PaintPersonTableCell;
             button.Invalidate();
+        }
+
+        /// <summary>Меняет цвета заголовка сотрудника без повторного подключения Paint.</summary>
+        /// <param name="button">Существующая кнопка сотрудника.</param>
+        /// <param name="palette">Цвета данного окна.</param>
+        private static void ApplyPersonColors(Button button, ThemePalette palette)
+        {
+            button.BackColor = palette.Button;
+            button.ForeColor = palette.Text;
+            button.FlatAppearance.MouseOverBackColor = palette.ButtonHover;
+            button.FlatAppearance.MouseDownBackColor = palette.ButtonPressed;
         }
 
         /// <summary>Отделяет строки сотрудников теми же линиями, что и календарь, без изменения кнопок.</summary>
@@ -358,7 +411,7 @@ namespace time_schedule
             if (button == null || button.Width < 2 || button.Height < 2) return;
             // Горизонтальную границу уже рисует календарная сетка; второй контур
             // на кнопке сотрудника создавал ложную двойную линию.
-            using (Pen right = new Pen(ThemeVisuals.CalendarHeaderLine))
+            using (Pen right = new Pen(ThemeVisuals.CalendarHeaderLineFor(ThemeManager.PaletteFor(button))))
                 e.Graphics.DrawLine(right, button.Width - 1, 0,
                     button.Width - 1, button.Height - 1);
         }
@@ -368,7 +421,7 @@ namespace time_schedule
         {
             Control header = sender as Control;
             if (header == null || header.Width < 2 || header.Height < 2) return;
-            using (var pen = new Pen(ThemeVisuals.CalendarHeaderLine))
+            using (var pen = new Pen(ThemeVisuals.CalendarHeaderLineFor(ThemeManager.PaletteFor(header))))
                 e.Graphics.DrawLine(pen, 0, header.Height - 1,
                     header.Width - 1, header.Height - 1);
         }
@@ -411,7 +464,7 @@ namespace time_schedule
         /// <summary>Оформляет рабочую дату, включая акцент на сегодняшнем дне.</summary>
         private void ApplyDateTheme(DateTextBox date)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             TextBox box = date.TextBox;
             box.BackColor = date.Date == DateTime.Today ? palette.Accent : palette.Surface;
             box.ForeColor = palette.Text;
@@ -421,7 +474,7 @@ namespace time_schedule
         }
 
         /// <summary>Использует общий цвет сетки из единого источника.</summary>
-        private static Color CalendarGridColor => ThemeVisuals.CalendarGrid;
+        private Color CalendarGridColor => ThemeVisuals.CalendarGridFor(ThemeManager.PaletteFor(this));
 
         /// <summary>Снимает подписку на тему и освобождает созданный шрифт.</summary>
         private void MainThemeDisposed(object sender, EventArgs e)

@@ -284,7 +284,7 @@ namespace time_schedule
         /// <summary>Применяет цвет значка и разделителя после общего оформления контролов.</summary>
         private void ApplyDialogAccent()
         {
-            footerDivider.BackColor = ThemeManager.Palette.Grid;
+            footerDivider.BackColor = ThemeManager.PaletteFor(this).Grid;
             if (messageSymbol == null) return;
             if (messageIcon == MessageBoxIcon.Error || messageIcon == MessageBoxIcon.Hand ||
                 messageIcon == MessageBoxIcon.Stop)
@@ -294,7 +294,7 @@ namespace time_schedule
                 messageSymbol.ForeColor = ThemeManager.Current == ThemeKind.Dark
                     ? Color.FromArgb(255, 190, 104) : Color.FromArgb(159, 89, 34);
             else
-                messageSymbol.ForeColor = ThemeManager.Palette.Focus;
+                messageSymbol.ForeColor = ThemeManager.PaletteFor(this).Focus;
         }
 
         /// <summary>Регистрирует смысловые цвета после подписок общего оформления окна и его контейнера.</summary>

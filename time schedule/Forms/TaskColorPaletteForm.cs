@@ -278,8 +278,8 @@ namespace time_schedule
                     Button swatch = swatches[family, tone];
                     bool selected = ((Color)swatch.Tag).ToArgb() == selectedColor.ToArgb();
                     swatch.FlatAppearance.BorderSize = selected ? 3 : 1;
-                    swatch.FlatAppearance.BorderColor = selected ? ThemeManager.Palette.Focus :
-                        ThemeManager.Palette.Grid;
+                    swatch.FlatAppearance.BorderColor = selected ? ThemeManager.PaletteFor(this).Focus :
+                        ThemeManager.PaletteFor(this).Grid;
                     if (selected)
                         caption = familyNames[family] + ", оттенок " + (tone + 1) + " — " +
                             ToHex(selectedColor);
@@ -336,7 +336,7 @@ namespace time_schedule
         /// <summary>Рисует подсказки оттенков тем же матовым оформлением, что и подсказки календаря.</summary>
         private void SwatchToolTipDraw(object sender, DrawToolTipEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(palette.Surface);
             using (Pen pen = new Pen(palette.Grid))
                 e.Graphics.DrawRectangle(pen, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
@@ -359,7 +359,7 @@ namespace time_schedule
         /// <summary>Оформляет управляющие элементы, не перекрашивая семантические образцы RGB.</summary>
         private void ApplyPaletteTheme()
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             BackColor = palette.Window;
             ForeColor = palette.Text;
             foreach (Label label in labels)
@@ -371,6 +371,14 @@ namespace time_schedule
                 button.Invalidate();
             }
             RefreshSelection();
+        }
+
+        /// <summary>Приглушает только подписи, оставляя образцы RGB и обе панели сравнения неизменными.</summary>
+        /// <param name="previous">Предыдущее состояние окна.</param>
+        /// <param name="palette">Цвета нового состояния окна, не RGB задач.</param>
+        internal override void OnWindowPaletteChanged(ThemePalette previous, ThemePalette palette)
+        {
+            foreach (Label label in labels) label.ForeColor = palette.Text;
         }
 
         /// <summary>Снимает глобальную подписку и освобождает ресурсы закрытого диалога.</summary>

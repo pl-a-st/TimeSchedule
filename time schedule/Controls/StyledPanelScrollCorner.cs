@@ -75,7 +75,7 @@ namespace time_schedule
         /// <summary>Рисует только цвет фона, не создавая третьего ползунка или рамки.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            e.Graphics.Clear(ThemeManager.Palette.Window);
+            e.Graphics.Clear(ThemeManager.PaletteFor(this).Window);
         }
 
         /// <summary>Не перехватывает штатные мышиные действия календарной панели.</summary>

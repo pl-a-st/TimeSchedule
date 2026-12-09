@@ -43,7 +43,7 @@ namespace time_schedule
         /// <param name="graphics">Контекст рисования.</param>
         internal static void DrawGroup(GroupBox group, Graphics graphics)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(group);
             Color background = group.Parent != null ? group.Parent.BackColor : palette.Window;
             graphics.Clear(background);
             if (group.ClientSize.Width <= 2 || group.ClientSize.Height <= 2) return;
@@ -53,7 +53,7 @@ namespace time_schedule
             int bottom = group.ClientSize.Height - 1;
             if (bottom <= top) return;
             string caption = group.Text ?? string.Empty;
-            Color frame = group.Enabled ? Blend(palette.Grid, background, BorderMix) : ThemeVisuals.InputBorderColor(false, false);
+            Color frame = group.Enabled ? Blend(palette.Grid, background, BorderMix) : ThemeVisuals.InputBorderColor(false, false, palette);
             SmoothingMode previous = graphics.SmoothingMode;
             try
             {
@@ -76,7 +76,7 @@ namespace time_schedule
                 graphics.FillRectangle(cover, 7, top - 1, Math.Max(1, Math.Min(right - 9, labelWidth + 8)), 3);
             Rectangle text = new Rectangle(9, 0, available, group.Font.Height + 2);
             TextRenderer.DrawText(graphics, caption, group.Font, text,
-                group.Enabled ? palette.Text : ThemeVisuals.DisabledText,
+                group.Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette),
                 TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix |
                 TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis |
                 TextFormatFlags.VerticalCenter);

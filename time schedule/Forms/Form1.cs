@@ -328,7 +328,7 @@ namespace time_schedule
         /// <summary>Рисует подсказку в текущей теме без создания новых контролов на каждую задачу.</summary>
         private void CalendarTaskToolTipDraw(object sender, DrawToolTipEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(palette.Surface);
             using (Pen border = new Pen(palette.Grid))
                 e.Graphics.DrawRectangle(border, 0, 0, e.Bounds.Width - 1, e.Bounds.Height - 1);
@@ -378,6 +378,15 @@ namespace time_schedule
         /// <summary>Считает события Paint панелей календаря.</summary>
         private void ObserveCalendarPaint(object sender, PaintEventArgs e)
         {
+#if DEBUG
+            if (ReferenceEquals(sender, pBForLine) && activationGridStartedAt != 0)
+            {
+                double elapsed = (Stopwatch.GetTimestamp() - activationGridStartedAt) * 1000.0 / Stopwatch.Frequency;
+                activationGridStartedAt = 0;
+                Trace.WriteLine("TS-08 activation grid paint: active=" + IsWindowActive +
+                    "; paintAfterSpecializedMs=" + elapsed.ToString("F2"));
+            }
+#endif
             if (activePaintMetrics != null)
             {
                 activePaintMetrics.CalendarPaintEvents++;
@@ -972,7 +981,7 @@ namespace time_schedule
         private void ClearCalendarBitmap()
         {
             using (Graphics graphics = pBForLine.CreateGraphics())
-                graphics.Clear(ThemeManager.Palette.Window);
+                graphics.Clear(ThemeManager.PaletteFor(this).Window);
             Bitmap previousBitmap = Bmp;
             pBForLine.Image = null;
             Bmp = new Bitmap(1, 1);
@@ -1050,8 +1059,16 @@ namespace time_schedule
             if (calendarVirtualViewport)
                 return;
             using (Graphics graphics = Graphics.FromImage(Bmp))
+                DrawHorizontalGridLines(graphics);
+            pBForLine.Image = Bmp;
+        }
+
+        /// <summary>Рисует линии существующей сетки без повторной установки изображения PictureBox.</summary>
+        /// <param name="graphics">Уже открытый графический контекст растра.</param>
+        private void DrawHorizontalGridLines(Graphics graphics)
+        {
             using (Pen rowPen = new Pen(CalendarGridColor, 1))
-            using (Pen separatorPen = new Pen(ThemeVisuals.CalendarPersonSeparator, 1))
+            using (Pen separatorPen = new Pen(ThemeVisuals.CalendarPersonSeparatorFor(ThemeManager.PaletteFor(this)), 1))
             {
                 foreach (PersonButton personButton in Program.ListPersonButton.PersonButtons)
                 {
@@ -1067,7 +1084,6 @@ namespace time_schedule
                         0, pBForLine.Width, bottom, finalPerson);
                 }
             }
-            pBForLine.Image = Bmp;
         }
 
         /// <summary>Разделяет исполнителей двойной линией; завершает последнюю строку одной тонкой линией сетки.</summary>
@@ -1099,8 +1115,16 @@ namespace time_schedule
             if (calendarVirtualViewport)
                 return;
             using (Graphics graphics = Graphics.FromImage(Bmp))
+                DrawVerticalGridLines(graphics);
+            pBForLine.Image = Bmp;
+        }
+
+        /// <summary>Рисует линии существующей сетки без повторной установки изображения PictureBox.</summary>
+        /// <param name="graphics">Уже открытый графический контекст растра.</param>
+        private void DrawVerticalGridLines(Graphics graphics)
+        {
             using (Pen penGrey = new Pen(CalendarGridColor, 1))
-            using (Pen penForMonday = new Pen(ThemeVisuals.CalendarWeekSeparator, 2))
+            using (Pen penForMonday = new Pen(ThemeVisuals.CalendarWeekSeparatorFor(ThemeManager.PaletteFor(this)), 2))
             {
                 foreach (DateTextBox dateTextBox in Program.PoolTextBox.ListTextBoxes)
                 {
@@ -1109,7 +1133,6 @@ namespace time_schedule
                         locationX, 0, locationX, pBForLine.Height);
                 }
             }
-            pBForLine.Image = Bmp;
         }
         public void SaveScrolls()
         {
@@ -1890,7 +1913,7 @@ namespace time_schedule
             fmAddChangeTask fmAddTask = new fmAddChangeTask(Program.delegatLoadRefreshForm);
             fmAddTask.StartPosition = FormStartPosition.CenterScreen;
             fmAddTask.SetCreateOrChange(CreateOrChange.Create);
-            fmAddTask.Show();
+            fmAddTask.Show(this);
             //Dals.WriteObjectToFile(Constants.TASKS, Program.ListTasksAllPerson.GetListForSave());
             //Dals.WriteObjectToMainPathFile(Constants.TASKS_BIN, Program.ListTasksAllPersonToSave);
             //Dals.WriteObjectToMainPathFile(Constants.PERSONS_BIN, Program.listPersons);
@@ -2028,7 +2051,7 @@ namespace time_schedule
                 bitmap = calendarVirtualViewport
                     ? new Bitmap(1, 1) : new Bitmap(size.Width, size.Height);
                 using (Graphics graphics = Graphics.FromImage(bitmap))
-                    graphics.Clear(ThemeManager.Palette.Window);
+                    graphics.Clear(ThemeManager.PaletteFor(this).Window);
                 Bitmap previousBitmap = Bmp;
                 if (calendarVirtualViewport)
                     pBForLine.Image = null;
@@ -3076,7 +3099,7 @@ namespace time_schedule
                     DeleteCanvasPilotTask(selected);
             });
             canvasPilotTaskMenu.Items.Add(canvasPilotDeleteMenuItem);
-            ApplyCanvasPilotMenuTheme(ThemeManager.Palette);
+            ApplyCanvasPilotMenuTheme(ThemeManager.PaletteFor(this));
         }
 
         /// <summary>Фиксирует новый статус одной задачи в Compact без изменения цвета или других полей.</summary>
@@ -4247,9 +4270,9 @@ namespace time_schedule
             int origin = CalendarViewportOrigin;
             int verticalOffset = CalendarViewportVerticalOffset;
             using (Pen rowPen = new Pen(CalendarGridColor, 1))
-            using (Pen separatorPen = new Pen(ThemeVisuals.CalendarPersonSeparator, 1))
+            using (Pen separatorPen = new Pen(ThemeVisuals.CalendarPersonSeparatorFor(ThemeManager.PaletteFor(this)), 1))
             using (Pen penGrey = new Pen(CalendarGridColor, 1))
-            using (Pen penMonday = new Pen(ThemeVisuals.CalendarWeekSeparator, 2))
+            using (Pen penMonday = new Pen(ThemeVisuals.CalendarWeekSeparatorFor(ThemeManager.PaletteFor(this)), 2))
             {
                 foreach (PersonButton personButton in Program.ListPersonButton.PersonButtons)
                 {

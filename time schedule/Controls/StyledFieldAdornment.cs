@@ -147,13 +147,13 @@ namespace time_schedule
         /// <summary>Рисует скруглённый контур и маскирует прямые углы исходного поля его собственным цветом.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(Parent == null ? palette.Window : Parent.BackColor);
             if (Width < 3 || Height < 3) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath path = ThemeVisuals.InputPath(new Rectangle(0, 0, Width - 1, Height - 1)))
             using (SolidBrush surface = new SolidBrush(field.BackColor))
-            using (Pen pen = new Pen(ThemeVisuals.InputBorderColor(field.Enabled, field.ContainsFocus)))
+            using (Pen pen = new Pen(ThemeVisuals.InputBorderColor(field.Enabled, field.ContainsFocus, palette)))
             {
                 e.Graphics.FillPath(surface, path);
                 e.Graphics.DrawPath(pen, path);
@@ -250,7 +250,7 @@ namespace time_schedule
             /// <summary>Рисует матовую стрелку без отдельного прямоугольного блока.</summary>
             protected override void OnPaint(PaintEventArgs e)
             {
-                ThemePalette palette = ThemeManager.Palette;
+                ThemePalette palette = ThemeManager.PaletteFor(this);
                 if (combo.Parent is StyledLayoutComboFrame)
                 {
                     DrawUnifiedSurface(e.Graphics, palette);
@@ -262,11 +262,11 @@ namespace time_schedule
                     using (SolidBrush brush = new SolidBrush(Color.FromArgb(60, palette.ButtonHover)))
                         e.Graphics.FillRectangle(brush, ClientRectangle);
                 }
-                using (Pen separator = new Pen(Enabled ? Color.FromArgb(95, palette.Grid) : ThemeVisuals.InputBorderColor(false, false)))
+                using (Pen separator = new Pen(Enabled ? Color.FromArgb(95, palette.Grid) : ThemeVisuals.InputBorderColor(false, false, palette)))
                     e.Graphics.DrawLine(separator, 0, 4, 0, Height - 5);
                 Rectangle glyph = new Rectangle(1, 2, Math.Max(0, Width - 2),
                     Math.Max(0, Height - 4));
-                ThemeVisuals.DrawDropDownArrow(e.Graphics, glyph, Enabled);
+                ThemeVisuals.DrawDropDownArrow(e.Graphics, glyph, Enabled, palette);
                 DrawOuterBorder(e.Graphics);
             }
 
@@ -293,7 +293,7 @@ namespace time_schedule
                                 graphics.FillRectangle(hover, ClientRectangle);
                         using (var separator = new Pen(Color.FromArgb(85, palette.Grid)))
                             graphics.DrawLine(separator, 0, 4, 0, Height - 5);
-                        ThemeVisuals.DrawDropDownArrow(graphics, ClientRectangle, Enabled);
+                        ThemeVisuals.DrawDropDownArrow(graphics, ClientRectangle, Enabled, ThemeManager.PaletteFor(this));
                     }
                 }
                 finally { graphics.Restore(state); }
@@ -315,7 +315,7 @@ namespace time_schedule
                 {
                     graphics.SmoothingMode = SmoothingMode.AntiAlias;
                     using (GraphicsPath path = ThemeVisuals.InputPath(outline))
-                    using (Pen border = new Pen(ThemeVisuals.InputBorderColor(Enabled, combo.ContainsFocus)))
+                    using (Pen border = new Pen(ThemeVisuals.InputBorderColor(Enabled, combo.ContainsFocus, ThemeManager.PaletteFor(this))))
                         graphics.DrawPath(border, path);
                 }
                 finally { graphics.SmoothingMode = previous; }

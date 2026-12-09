@@ -54,7 +54,7 @@ namespace time_schedule
         }
 
         /// <summary>Оформляет только кнопки с подтверждённой геометрией и диапазоном; штатный ввод не перехватывается.</summary>
-        internal static void DrawNavigation(IntPtr hwnd, bool enabled, bool rtl)
+        internal static void DrawNavigation(IntPtr hwnd, bool enabled, bool rtl, ThemePalette palette)
         {
             if (hwnd == IntPtr.Zero || !IsWindow(hwnd) || !IsWindowVisible(hwnd) || rtl) return;
             if (SendMessage(hwnd, GetView, IntPtr.Zero, IntPtr.Zero) != IntPtr.Zero) return;
@@ -74,8 +74,8 @@ namespace time_schedule
                 using (Graphics graphics = Graphics.FromHdc(dc))
                 {
                     graphics.SmoothingMode = SmoothingMode.AntiAlias;
-                    DrawArrow(graphics, previous, false, prevEnabled, mouse);
-                    DrawArrow(graphics, next, true, nextEnabled, mouse);
+                    DrawArrow(graphics, previous, false, prevEnabled, mouse, palette);
+                    DrawArrow(graphics, next, true, nextEnabled, mouse, palette);
                 }
             }
             catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException)
@@ -96,9 +96,8 @@ namespace time_schedule
         }
 
         /// <summary>Рисует матовую кнопку поверх её штатного прямоугольника без изменения зоны нажатия.</summary>
-        private static void DrawArrow(Graphics graphics, Rectangle bounds, bool right, bool enabled, Point mouse)
+        private static void DrawArrow(Graphics graphics, Rectangle bounds, bool right, bool enabled, Point mouse, ThemePalette palette)
         {
-            ThemePalette palette = ThemeManager.Palette;
             Color surface = !enabled ? palette.ButtonDisabled : bounds.Contains(mouse) ?
                 ((Control.MouseButtons & MouseButtons.Left) != 0 ? palette.ButtonPressed : palette.ButtonHover) : palette.Button;
             using (var background = new SolidBrush(palette.MutedText)) graphics.FillRectangle(background, bounds);
@@ -145,7 +144,7 @@ namespace time_schedule
                     DisableNativeTheme(hwnd);
                     if (!IsWindow(hwnd)) return;
                     AssignHandle(hwnd);
-                    Refresh(ThemeManager.Palette);
+                    Refresh(ThemeManager.PaletteFor(picker));
                 }
                 catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException)
                 {
@@ -174,7 +173,7 @@ namespace time_schedule
             {
                 base.WndProc(ref m);
                 if (Handle != IntPtr.Zero && !picker.IsDisposed && !picker.Disposing && IsNavigationMessage(m.Msg))
-                    DrawNavigation(Handle, picker.Enabled, picker.RightToLeft == RightToLeft.Yes);
+                    DrawNavigation(Handle, picker.Enabled, picker.RightToLeft == RightToLeft.Yes, ThemeManager.PaletteFor(picker));
             }
         }
 

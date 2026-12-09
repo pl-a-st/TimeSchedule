@@ -157,7 +157,7 @@ namespace time_schedule
         /// <summary>Рисует плоскую дорожку и матовый ползунок средствами GDI+.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(list.BackColor);
             if (MaximumTopIndex == 0) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;

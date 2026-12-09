@@ -65,7 +65,7 @@ namespace time_schedule
         /// <summary>Рисует ползунок только внутри дорожки и поверх него — один непрерывный контур.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(palette.Window);
             if (Width < 12 || Height < 12) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;

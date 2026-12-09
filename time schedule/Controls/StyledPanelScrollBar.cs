@@ -122,7 +122,7 @@ namespace time_schedule
         /// <summary>Рисует матовую дорожку и ползунок, используя только палитру темы.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(palette.Window);
             if (!snapshot.Visible) return;
             bool horizontal = orientation == ScrollOrientation.HorizontalScroll;

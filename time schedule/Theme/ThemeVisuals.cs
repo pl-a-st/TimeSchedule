@@ -40,43 +40,44 @@ namespace time_schedule
         /// <summary>Определяет цвет рамки по доступности и фокусу, приглушая недоступные поля.</summary>
         /// <param name="enabled">Доступно ли поле для ввода.</param>
         /// <param name="focused">Находится ли клавиатурный фокус внутри поля.</param>
-        internal static Color InputBorderColor(bool enabled, bool focused)
+        internal static Color InputBorderColor(bool enabled, bool focused, ThemePalette palette = null)
         {
-            ThemePalette palette = ThemeManager.Palette;
-            return !enabled ? BlendGridWithWindow(DisabledInputBorderGridWeight) :
+            palette = palette ?? ThemeManager.Palette;
+            return !enabled ? BlendGridWithWindow(DisabledInputBorderGridWeight, palette) :
                 focused ? palette.Focus : palette.Grid;
         }
 
         /// <summary>Приглушённый текст и пиктограммы недоступных элементов обеих тем.</summary>
-        internal static Color DisabledText
+        internal static Color DisabledText => DisabledTextFor(ThemeManager.Palette);
+
+        /// <summary>Получает цвет недоступного текста в палитре конкретного окна.</summary>
+        /// <param name="palette">Цвета окна.</param>
+        internal static Color DisabledTextFor(ThemePalette palette)
         {
-            get
-            {
-                ThemePalette palette = ThemeManager.Palette;
-                Color text = palette.MutedText;
-                Color background = palette.Window;
-                return Color.FromArgb(
-                    (int)(text.R * DisabledTextWeight + background.R * (1f - DisabledTextWeight)),
-                    (int)(text.G * DisabledTextWeight + background.G * (1f - DisabledTextWeight)),
-                    (int)(text.B * DisabledTextWeight + background.B * (1f - DisabledTextWeight)));
-            }
+            Color text = palette.MutedText;
+            Color background = palette.Window;
+            return Color.FromArgb(
+                (int)(text.R * DisabledTextWeight + background.R * (1f - DisabledTextWeight)),
+                (int)(text.G * DisabledTextWeight + background.G * (1f - DisabledTextWeight)),
+                (int)(text.B * DisabledTextWeight + background.B * (1f - DisabledTextWeight)));
         }
 
         /// <summary>Рисует единую матовую стрелку раскрытия в существующей области кнопки.</summary>
         /// <param name="graphics">Контекст рисования пиктограммы.</param>
         /// <param name="bounds">Область кнопки в координатах контрола.</param>
         /// <param name="enabled">Состояние доступности списка.</param>
-        internal static void DrawDropDownArrow(Graphics graphics, Rectangle bounds, bool enabled)
+        internal static void DrawDropDownArrow(Graphics graphics, Rectangle bounds, bool enabled, ThemePalette palette = null)
         {
             if (bounds.Width < 8 || bounds.Height < 8) return;
+            palette = palette ?? ThemeManager.Palette;
             SmoothingMode oldMode = graphics.SmoothingMode;
             try
             {
                 graphics.SmoothingMode = SmoothingMode.AntiAlias;
                 int centerX = bounds.Left + bounds.Width / 2;
                 int centerY = bounds.Top + bounds.Height / 2;
-                using (var pen = new Pen(enabled ? ThemeManager.Palette.Text :
-                    DisabledText, 1.4f))
+                using (var pen = new Pen(enabled ? palette.Text :
+                    DisabledTextFor(palette), 1.4f))
                 {
                     graphics.DrawLine(pen, centerX - 4, centerY - 2, centerX, centerY + 2);
                     graphics.DrawLine(pen, centerX, centerY + 2, centerX + 4, centerY - 2);
@@ -113,22 +114,34 @@ namespace time_schedule
         internal static Color PersonBackground => ThemeManager.Palette.Button;
 
         /// <summary>Обычная сетка приглушена относительно утверждённого базового цвета Grid.</summary>
-        internal static Color CalendarGrid => BlendGridWithWindow(0.50f);
+        internal static Color CalendarGrid => CalendarGridFor(ThemeManager.Palette);
+
+        /// <summary>Цвет линии календаря в палитре конкретного окна.</summary>
+        internal static Color CalendarGridFor(ThemePalette palette) => BlendGridWithWindow(0.50f, palette);
 
         /// <summary>Начало недели заметнее обычного дня, но не перетягивает внимание с задач.</summary>
-        internal static Color CalendarWeekSeparator => BlendGridWithWindow(0.84f);
+        internal static Color CalendarWeekSeparator => CalendarWeekSeparatorFor(ThemeManager.Palette);
+
+        /// <summary>Цвет линии календаря в палитре конкретного окна.</summary>
+        internal static Color CalendarWeekSeparatorFor(ThemePalette palette) => BlendGridWithWindow(0.84f, palette);
 
         /// <summary>Мягкая двухпиксельная граница сотрудников, заметнее обычной сетки и слабее границы недели.</summary>
-        internal static Color CalendarPersonSeparator => BlendGridWithWindow(0.58f);
+        internal static Color CalendarPersonSeparator => CalendarPersonSeparatorFor(ThemeManager.Palette);
+
+        /// <summary>Цвет линии календаря в палитре конкретного окна.</summary>
+        internal static Color CalendarPersonSeparatorFor(ThemePalette palette) => BlendGridWithWindow(0.58f, palette);
 
         /// <summary>Общая тонкая граница шапки таблицы и правой грани кнопок сотрудников.</summary>
-        internal static Color CalendarHeaderLine => BlendGridWithWindow(0.68f);
+        internal static Color CalendarHeaderLine => CalendarHeaderLineFor(ThemeManager.Palette);
+
+        /// <summary>Цвет линии календаря в палитре конкретного окна.</summary>
+        internal static Color CalendarHeaderLineFor(ThemePalette palette) => BlendGridWithWindow(0.68f, palette);
 
         /// <summary>Смешивает цвет сетки с поверхностью окна, не изменяя саму палитру темы.</summary>
-        private static Color BlendGridWithWindow(float gridWeight)
+        private static Color BlendGridWithWindow(float gridWeight, ThemePalette palette)
         {
-            Color grid = ThemeManager.Palette.Grid;
-            Color surface = ThemeManager.Palette.Window;
+            Color grid = palette.Grid;
+            Color surface = palette.Window;
             return Color.FromArgb((int)(grid.R * gridWeight + surface.R * (1 - gridWeight)),
                 (int)(grid.G * gridWeight + surface.G * (1 - gridWeight)),
                 (int)(grid.B * gridWeight + surface.B * (1 - gridWeight)));

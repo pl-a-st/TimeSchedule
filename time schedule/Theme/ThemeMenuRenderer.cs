@@ -7,9 +7,11 @@ namespace time_schedule
     internal sealed class MainThemeColorTable : ProfessionalColorTable
     {
         /// <summary>Активная палитра меню.</summary>
-        private readonly ThemePalette palette;
+        private ThemePalette palette;
         /// <summary>Создаёт палитру меню.</summary>
         internal MainThemeColorTable(ThemePalette colors) { palette = colors; UseSystemColors = false; }
+        /// <summary>Обновляет цвета без замены рендерера и пунктов меню.</summary>
+        internal void SetPalette(ThemePalette colors) { palette = colors; }
         /// <summary>Фон выпадающего меню.</summary>
         public override Color ToolStripDropDownBackground => palette.Surface;
         /// <summary>Фон верхней панели меню.</summary>
@@ -56,7 +58,7 @@ namespace time_schedule
     internal sealed class MainThemeMenuRenderer : ToolStripProfessionalRenderer
     {
         /// <summary>Палитра стрелок раскрытия и отключённых пунктов.</summary>
-        private readonly ThemePalette palette;
+        private ThemePalette palette;
         /// <summary>Разрешает оформление строк только главного меню, не затрагивая контекстные меню задач.</summary>
         private readonly bool drawMainMenuSelection;
 
@@ -66,6 +68,13 @@ namespace time_schedule
         {
             palette = colors;
             drawMainMenuSelection = drawMainSelection;
+        }
+
+        /// <summary>Переключает цветовые токены существующего рендерера.</summary>
+        internal void SetPalette(ThemePalette colors)
+        {
+            palette = colors;
+            ((MainThemeColorTable)ColorTable).SetPalette(colors);
         }
 
         /// <summary>Оформляет выбранные пункты меню без системной градиентной рамки.</summary>

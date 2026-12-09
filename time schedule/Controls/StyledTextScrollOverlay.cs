@@ -214,7 +214,7 @@ namespace time_schedule
         /// <param name="graphics">Контекст отрисовки накладки.</param>
         /// <param name="state">Геометрия и состояние, полученные от Windows.</param>
         /// <param name="horizontalAxis">Направление прокрутки.</param>
-        private static void DrawScroll(Graphics graphics, ScrollSnapshot state, bool horizontalAxis)
+        private void DrawScroll(Graphics graphics, ScrollSnapshot state, bool horizontalAxis)
         {
             if (state.Track.IsEmpty || state.End <= state.Start) return;
             Rectangle track = state.Track;
@@ -229,7 +229,7 @@ namespace time_schedule
                     thickness, length);
             if (thumb.Width < 2 || thumb.Height < 2) return;
             using (GraphicsPath path = ThemeVisuals.InputPath(thumb))
-            using (var brush = new SolidBrush(state.Unavailable ? ThemeManager.Palette.ButtonDisabled : ThemeManager.Palette.ButtonHover))
+            using (var brush = new SolidBrush(state.Unavailable ? ThemeManager.PaletteFor(this).ButtonDisabled : ThemeManager.PaletteFor(this).ButtonHover))
                 graphics.FillPath(brush, path);
         }
 
@@ -237,12 +237,12 @@ namespace time_schedule
         /// <param name="graphics">Контекст накладки.</param>
         /// <param name="state">Геометрия исходной полосы.</param>
         /// <param name="horizontalAxis">Направление прокрутки.</param>
-        private static void DrawScrollArrows(Graphics graphics, ScrollSnapshot state, bool horizontalAxis)
+        private void DrawScrollArrows(Graphics graphics, ScrollSnapshot state, bool horizontalAxis)
         {
             Rectangle track = state.Track;
             int line = Math.Min((horizontalAxis ? track.Width : track.Height) / 2, Math.Max(0, state.LineButton));
             if (line == 0) return;
-            Color color = state.Unavailable ? ThemeManager.Palette.Grid : ThemeManager.Palette.MutedText;
+            Color color = state.Unavailable ? ThemeManager.PaletteFor(this).Grid : ThemeManager.PaletteFor(this).MutedText;
             Rectangle first = horizontalAxis ? new Rectangle(track.Left, track.Top, line, track.Height) :
                 new Rectangle(track.Left, track.Top, track.Width, line);
             Rectangle last = horizontalAxis ? new Rectangle(track.Right - line, track.Top, line, track.Height) :

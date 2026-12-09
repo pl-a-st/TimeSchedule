@@ -183,11 +183,21 @@ namespace time_schedule
             themeSubscribed = false;
         }
 
-        /// <summary>Рисует разделитель цветом линий активной палитры.</summary>
+        /// <summary>
+        /// Рисует разделитель цветом темы в приложении
+        /// и контрастным цветом в Designer.
+        /// </summary>
+        /// <param name="e">Контекст отрисовки разделителя.</param>
         protected override void OnPaint(PaintEventArgs e)
         {
-            using (var brush = new SolidBrush(ThemeManager.Palette.Grid))
+            Color background = Parent == null ? BackColor : Parent.BackColor;
+            Color lineColor = ThemeApplication.IsStarted
+                ? ThemeManager.PaletteFor(this).Grid
+                : (background.GetBrightness() >= 0.5f ? Color.Black : Color.White);
+
+            using (var brush = new SolidBrush(lineColor))
                 e.Graphics.FillRectangle(brush, ClientRectangle);
+
             base.OnPaint(e);
         }
 

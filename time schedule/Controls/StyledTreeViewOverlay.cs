@@ -286,18 +286,18 @@ namespace time_schedule
         protected override void OnPaint(PaintEventArgs e)
         {
             if (Width < 3 || Height < 3) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(tree);
             e.Graphics.Clear(palette.Surface);
             if (vertical.Show) DrawTrack(e.Graphics, VerticalTrack(), vertical, false);
             if (horizontal.Show) DrawTrack(e.Graphics, HorizontalTrack(), horizontal, true);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath path = ThemeVisuals.InputPath(new Rectangle(0, 0, Width - 1, Height - 1)))
-            using (Pen pen = new Pen(ThemeVisuals.InputBorderColor(tree.Enabled, tree.Focused)))
+            using (Pen pen = new Pen(ThemeVisuals.InputBorderColor(tree.Enabled, tree.Focused, palette)))
                 e.Graphics.DrawPath(pen, path);
         }
 
         /// <summary>Вычисляет положение и длину декоративного ползунка по системному диапазону.</summary>
-        private static void DrawTrack(Graphics graphics, Rectangle track, ScrollState state, bool horizontalAxis)
+        private void DrawTrack(Graphics graphics, Rectangle track, ScrollState state, bool horizontalAxis)
         {
             int length = horizontalAxis ? track.Width : track.Height;
             if (!state.Show || length <= 10) return;
@@ -312,7 +312,7 @@ namespace time_schedule
                 ? new Rectangle(track.Left + start, track.Top + (track.Height - 7) / 2, thumb, 7)
                 : new Rectangle(track.Left + (track.Width - 7) / 2, track.Top + start, 7, thumb);
             using (GraphicsPath path = ThemeVisuals.InputPath(bounds))
-            using (SolidBrush brush = new SolidBrush(ThemeManager.Palette.ButtonHover))
+            using (SolidBrush brush = new SolidBrush(ThemeManager.PaletteFor(tree).ButtonHover))
                 graphics.FillPath(brush, path);
         }
 

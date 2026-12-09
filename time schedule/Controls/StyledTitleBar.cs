@@ -61,7 +61,7 @@ namespace time_schedule
             buttons.Controls.Add(close);
             Controls.Add(caption);
             Controls.Add(buttons);
-            separator = new Panel { Height = 1, BackColor = ThemeManager.Palette.Grid };
+            separator = new Panel { Height = 1, BackColor = ThemeManager.PaletteFor(this).Grid };
             Controls.Add(separator);
             Resize += TitleBarResized;
             UpdateSeparatorBounds();
@@ -138,7 +138,7 @@ namespace time_schedule
             float scale = e.Graphics.DpiX / 96f;
             float x = 14f * scale;
             float y = (int)((caption.Height - 15f * scale) / 2f);
-            using (Pen pen = new Pen(ThemeManager.Palette.Focus, 1.5f * scale))
+            using (Pen pen = new Pen(ThemeManager.PaletteFor(this).Focus, 1.5f * scale))
             {
                 e.Graphics.DrawRectangle(pen, x, y + 2f * scale, 15f * scale, 13f * scale);
                 e.Graphics.DrawLine(pen, x, y + 6f * scale, x + 15f * scale, y + 6f * scale);
@@ -226,7 +226,7 @@ namespace time_schedule
                 e.Graphics.Clear(background);
                 if (hovered)
                 {
-                    using (var brush = new SolidBrush(ThemeManager.Palette.Button))
+                    using (var brush = new SolidBrush(ThemeManager.PaletteFor(this).Button))
                         e.Graphics.FillRectangle(brush, ClientRectangle);
                 }
                 e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -267,9 +267,9 @@ namespace time_schedule
         private void ThemeChanged(object sender, EventArgs e) { ApplyTheme(); }
 
         /// <summary>Применяет только цвета централизованной палитры.</summary>
-        private void ApplyTheme()
+        internal void ApplyTheme()
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(owner);
             Color background = palette.Window;
             BackColor = background;
             caption.BackColor = background;

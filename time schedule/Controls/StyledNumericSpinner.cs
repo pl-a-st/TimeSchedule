@@ -79,7 +79,7 @@ namespace time_schedule
         /// <summary>Рисует две плоские стрелки и разделитель активной темы.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette colors = ThemeManager.Palette;
+            ThemePalette colors = ThemeManager.PaletteFor(this);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             bool unified = number.Parent is StyledInputFrame &&
                 ThemeBasicControls.IsPilot(number);
@@ -93,9 +93,9 @@ namespace time_schedule
                     e.Graphics.FillRectangle(brush, hoverRect);
             }
             if (!unified)
-                using (Pen pen = new Pen(Enabled ? colors.Grid : ThemeVisuals.InputBorderColor(false, false)))
+                using (Pen pen = new Pen(Enabled ? colors.Grid : ThemeVisuals.InputBorderColor(false, false, colors)))
                     e.Graphics.DrawLine(pen, 0, Height / 2, Width, Height / 2);
-            Color color = Enabled ? colors.Text : ThemeVisuals.DisabledText;
+            Color color = Enabled ? colors.Text : ThemeVisuals.DisabledTextFor(colors);
             DrawArrow(e.Graphics, Width / 2f, Height / 4f, true, color);
             DrawArrow(e.Graphics, Width / 2f, Height * 3f / 4f, false, color);
         }

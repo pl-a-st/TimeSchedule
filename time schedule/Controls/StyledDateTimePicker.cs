@@ -101,8 +101,9 @@ namespace time_schedule
                 AutoClose = true,
                 DropShadowEnabled = true,
                 Size = calendar.Size,
-                BackColor = ThemeManager.Palette.Surface
+                BackColor = ThemeManager.PaletteFor(this).Surface
             };
+            ThemeApplication.AssociatePopup(popup, this);
             popup.Items.Add(host);
             calendar.DateChosen += CalendarDateChosen;
             calendar.CancelRequested += CalendarCancelRequested;
@@ -164,7 +165,7 @@ namespace time_schedule
         private void PopupThemeChanged(object sender, EventArgs e)
         {
             if (calendarPopup == null) return;
-            calendarPopup.BackColor = ThemeManager.Palette.Surface;
+            calendarPopup.BackColor = ThemeManager.PaletteFor(this).Surface;
             if (monthView != null && !monthView.IsDisposed) monthView.Invalidate();
         }
 
@@ -354,7 +355,7 @@ namespace time_schedule
         /// <summary>Рисует тематический заголовок, недели, даты и кнопку «Сегодня».</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(owner);
             e.Graphics.Clear(palette.Surface);
             Rectangle full = new Rectangle(0, 0, Width - 1, Height - 1);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;

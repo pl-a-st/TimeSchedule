@@ -51,7 +51,7 @@ namespace time_schedule
             bounds.Width -= 1;
             bounds.Height -= 1;
             if (bounds.Width < 1 || bounds.Height < 1) return;
-            using (Pen pen = new Pen(ThemeManager.Palette.Grid))
+            using (Pen pen = new Pen(ThemeManager.PaletteFor(form).Grid))
                 graphics.DrawRectangle(pen, bounds);
         }
 

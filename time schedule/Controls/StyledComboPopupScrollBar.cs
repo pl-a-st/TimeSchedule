@@ -59,7 +59,7 @@ namespace time_schedule
                 Trace.TraceInformation("TS-04: Windows не поддерживает тему списка " +
                     requestedTheme + " (HRESULT=0x" + result.ToString("X8") + ").");
             }
-            ApplyPopupBorderColor(info.List);
+            ApplyPopupBorderColor(info.List, ThemeManager.PaletteFor(combo));
         }
 
         /// <summary>
@@ -67,11 +67,12 @@ namespace time_schedule
         /// Если Windows не поддерживает атрибут, сохраняет штатный список без изменений.
         /// </summary>
         /// <param name="listHandle">HWND существующего раскрытого списка.</param>
-        private static void ApplyPopupBorderColor(IntPtr listHandle)
+        /// <param name="palette">Палитра окна-владельца списка.</param>
+        private static void ApplyPopupBorderColor(IntPtr listHandle, ThemePalette palette)
         {
             const int borderColorAttribute = 34;
             const int defaultBorderColor = -1;
-            Color grid = ThemeManager.Palette.Grid;
+            Color grid = palette.Grid;
             int color = ThemeManager.Current == ThemeKind.Dark
                 ? grid.R | (grid.G << 8) | (grid.B << 16)
                 : defaultBorderColor;
@@ -410,6 +411,7 @@ namespace time_schedule
         internal StyledComboDropDown(ComboBox source)
         {
             combo = source;
+            ThemeApplication.AssociatePopup(this, combo);
             int width = Math.Max(combo.Width, combo.DropDownWidth);
             int visibleRows = Math.Min(Math.Max(1, combo.MaxDropDownItems), combo.Items.Count);
             view = new StyledComboPopupList(combo, width, visibleRows);
@@ -428,8 +430,8 @@ namespace time_schedule
             Margin = Padding.Empty;
             DropShadowEnabled = true;
             AutoClose = true;
-            BackColor = ThemeManager.Palette.Grid;
-            Renderer = new NeutralComboPopupRenderer();
+            BackColor = ThemeManager.PaletteFor(combo).Grid;
+            Renderer = new NeutralComboPopupRenderer(combo);
             Items.Add(host);
             Size = new Size(view.Width + 2, view.Height + 2);
             ThemeManager.Changed += ThemeChanged;
@@ -491,10 +493,16 @@ namespace time_schedule
         /// </summary>
         private sealed class NeutralComboPopupRenderer : ToolStripProfessionalRenderer
         {
+            /// <summary>Владелец раскрытия, определяющий палитру.</summary>
+            private readonly ComboBox source;
+
+            /// <summary>Связывает оформитель с исходным полем.</summary>
+            internal NeutralComboPopupRenderer(ComboBox source) { this.source = source; }
+
             /// <summary>Рисует одну нейтральную границу поверх штатной поверхности списка.</summary>
             protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
             {
-                using (var pen = new Pen(ThemeVisuals.InputBorderColor(true, false)))
+                using (var pen = new Pen(ThemeVisuals.InputBorderColor(true, false, ThemeManager.PaletteFor(source))))
                     e.Graphics.DrawRectangle(pen, 0, 0,
                         e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
             }
@@ -523,7 +531,7 @@ namespace time_schedule
         /// <summary>Перекрашивает открытый список при переключении темы.</summary>
         private void ThemeChanged(object sender, EventArgs e)
         {
-            BackColor = ThemeManager.Palette.Grid;
+            BackColor = ThemeManager.PaletteFor(combo).Grid;
             view.Invalidate();
             Invalidate();
         }
@@ -628,7 +636,7 @@ namespace time_schedule
         /// <summary>Отображает строки и неброский тематический скроллбар.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(combo);
             e.Graphics.Clear(palette.Surface);
             int contentWidth = Width - (HasScroll ? ScrollWidth : 0);
             for (int row = 0; row < visibleRows; row++)

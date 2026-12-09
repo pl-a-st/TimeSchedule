@@ -112,11 +112,11 @@ namespace time_schedule
         protected override void OnPaint(PaintEventArgs e)
         {
             if (Width < 2 || Height < 2) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(list.BackColor);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (var outline = ThemeVisuals.InputPath(new Rectangle(0, 0, Width - 1, Height - 1)))
-            using (var pen = new Pen(ThemeVisuals.InputBorderColor(list.Enabled, list.Focused)))
+            using (var pen = new Pen(ThemeVisuals.InputBorderColor(list.Enabled, list.Focused, palette)))
                 e.Graphics.DrawPath(pen, outline);
         }
 

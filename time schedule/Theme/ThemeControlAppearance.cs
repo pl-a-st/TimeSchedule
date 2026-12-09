@@ -81,7 +81,7 @@ namespace time_schedule
             else buttonRoles.GetValue(button, key => new ButtonRoleValue()).Role = value;
             if (button.IsHandleCreated && !button.IsDisposed && ThemeBasicControls.IsPilot(button))
             {
-                ThemeBasicControls.Apply(button, ThemeManager.Palette);
+                ThemeBasicControls.Apply(button, ThemeManager.PaletteFor(button));
                 button.Invalidate();
             }
         }

@@ -89,8 +89,8 @@ namespace time_schedule
             if (!ThemeBasicControls.IsPilot(split) || split.Panel1Collapsed || split.Panel2Collapsed) return;
             Rectangle bounds = split.SplitterRectangle;
             if (bounds.Width < 1 || bounds.Height < 1) return;
-            using (var brush = new SolidBrush(ThemeManager.Palette.Window)) e.Graphics.FillRectangle(brush, bounds);
-            using (var pen = new Pen(ThemeManager.Palette.Grid))
+            using (var brush = new SolidBrush(ThemeManager.PaletteFor(split).Window)) e.Graphics.FillRectangle(brush, bounds);
+            using (var pen = new Pen(ThemeManager.PaletteFor(split).Grid))
                 if (split.Orientation == Orientation.Vertical)
                     e.Graphics.DrawLine(pen, bounds.Left + bounds.Width / 2, bounds.Top, bounds.Left + bounds.Width / 2, bounds.Bottom - 1);
                 else
@@ -106,7 +106,7 @@ namespace time_schedule
             if (area.Width < 2 || area.Height < 2) return;
             int[] columns = table.GetColumnWidths(), rows = table.GetRowHeights();
             bool rtl = table.RightToLeft == RightToLeft.Yes;
-            using (var pen = new Pen(ThemeManager.Palette.Grid))
+            using (var pen = new Pen(ThemeManager.PaletteFor(table).Grid))
             {
                 int x = rtl ? area.Right : area.Left;
                 foreach (int width in columns)
@@ -134,7 +134,7 @@ namespace time_schedule
         {
             if (index < 0 || index >= tabs.TabPages.Count || bounds.Width < 4 || bounds.Height < 4) return;
             TabPage page = tabs.TabPages[index];
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(tabs);
             bool selected = index == tabs.SelectedIndex;
             Color background = selected ? palette.Surface : palette.Window;
             using (var brush = new SolidBrush(background)) graphics.FillRectangle(brush, bounds);
@@ -229,10 +229,55 @@ namespace time_schedule
                 ApplyMenu(dropdown.DropDown, palette);
         }
 
+        /// <summary>Получает палитру окна, которому принадлежит меню, включая раскрытые подпункты.</summary>
+        private static ThemePalette ResolveMenuPalette(ToolStrip strip)
+        {
+            if (strip is ContextMenuStrip context && context.SourceControl != null)
+                return ThemeManager.PaletteFor(context.SourceControl);
+            if (strip is ToolStripDropDown popup && popup.OwnerItem != null && popup.OwnerItem.Owner != null)
+                return ResolveMenuPalette(popup.OwnerItem.Owner);
+            if (menus.TryGetValue(strip, out MenuState state) && strip is ToolStripDropDown)
+                return state.Palette;
+            return ThemeManager.PaletteFor(strip);
+        }
+
+        /// <summary>Обновляет цвета только существующих тематических меню, не создавая меню или подписки.</summary>
+        /// <param name="strip">Существующее меню окна.</param>
+        /// <param name="palette">Цвета нового состояния окна.</param>
+        internal static void RefreshMenuColors(ToolStrip strip, ThemePalette palette)
+        {
+            if (strip.IsDisposed || strip.Disposing || !(strip.Renderer is MainThemeMenuRenderer renderer)) return;
+            renderer.SetPalette(palette);
+            if (menus.TryGetValue(strip, out MenuState state)) state.Palette = palette;
+            Color background = strip is ToolStripDropDown ? palette.Surface : palette.Window;
+            strip.BackColor = background;
+            strip.ForeColor = palette.Text;
+            foreach (ToolStripItem item in strip.Items)
+            {
+                item.BackColor = background;
+                item.ForeColor = item.Enabled ? palette.Text : palette.MutedText;
+                if (item is ToolStripControlHost host && !host.Control.IsDisposed)
+                {
+                    host.Control.BackColor = host.Control is TextBoxBase || host.Control is ComboBox ||
+                        item is StyledToolStripComboBox ? palette.Surface : background;
+                    host.Control.ForeColor = palette.Text;
+                    if (item is StyledToolStripComboBox styled && !styled.ComboBox.IsDisposed)
+                    {
+                        styled.ComboBox.BackColor = palette.Surface;
+                        styled.ComboBox.ForeColor = palette.Text;
+                        host.Control.Invalidate(true);
+                    }
+                }
+                if (item is ToolStripDropDownItem dropdown && dropdown.HasDropDownItems)
+                    RefreshMenuColors(dropdown.DropDown, palette);
+            }
+            strip.Invalidate();
+        }
+
         /// <summary>Подключает позднее добавленные пункты.</summary>
-        private static void MenuItemAdded(object sender, ToolStripItemEventArgs e) { ApplyMenu((ToolStrip)sender, ThemeManager.Palette); }
+        private static void MenuItemAdded(object sender, ToolStripItemEventArgs e) { ApplyMenu((ToolStrip)sender, ResolveMenuPalette((ToolStrip)sender)); }
         /// <summary>Обновляет выпадающее меню перед показом, в том числе после смены темы.</summary>
-        private static void MenuOpening(object sender, CancelEventArgs e) { ApplyMenu((ToolStrip)sender, ThemeManager.Palette); }
+        private static void MenuOpening(object sender, CancelEventArgs e) { ApplyMenu((ToolStrip)sender, ResolveMenuPalette((ToolStrip)sender)); }
         /// <summary>Освобождает подписки на меню при его уничтожении.</summary>
         private static void MenuDisposed(object sender, EventArgs e)
         {

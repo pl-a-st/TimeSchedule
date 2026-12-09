@@ -56,7 +56,7 @@ namespace time_schedule
         /// <summary>Рисует двухпозиционный переключатель с масштабированием пиктограмм по DPI.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(Parent != null ? Parent.BackColor : palette.Window);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
 

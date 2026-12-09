@@ -19,6 +19,90 @@ namespace time_schedule
         private bool applyingAddedControlTheme;
         /// <summary>Защита от повторного изменения компоновки при пересчёте рамки.</summary>
         private bool updatingFrame;
+        /// <summary>Визуальный выбор последней активированной самостоятельной формы TimeSchedule.</summary>
+        internal bool IsWindowActive { get; private set; } = true;
+        /// <summary>Первоначальная компоновка и оформление завершены.</summary>
+        private bool appearanceReady;
+
+        /// <summary>Положительная активация самостоятельной формы изменяет визуальный выбор приложения.</summary>
+        /// <param name="e">Данные штатного события активации формы.</param>
+        protected override void OnActivated(EventArgs e)
+        {
+            ThemeApplication.SelectWindow(this);
+            base.OnActivated(e);
+        }
+
+        /// <summary>Освобождает визуальный выбор закрытой формы, не меняя штатного закрытия.</summary>
+        /// <param name="e">Данные закрытия верхнеуровневой формы.</param>
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            base.OnFormClosed(e);
+            ThemeApplication.WindowClosed(this);
+        }
+
+        /// <summary>Применяет состояние однократно при изменении выбранной формы приложения.</summary>
+        /// <param name="active">Форма выбрана внутри TimeSchedule.</param>
+        internal void SetWindowActivation(bool active)
+        {
+            if (IsWindowActive == active) return;
+            ThemePalette previous = ThemeManager.PaletteFor(this);
+            IsWindowActive = active;
+            if (!ThemeApplication.IsStarted || !appearanceReady || IsDisposed || Disposing) return;
+#if DEBUG
+            long start = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+            RefreshWindowAppearance(previous);
+#if DEBUG
+            System.Diagnostics.Trace.WriteLine("TS-08 activation: " + Name + "; active=" + active +
+                "; colorsMs=" + ((System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 /
+                    System.Diagnostics.Stopwatch.Frequency).ToString("F2"));
+#endif
+        }
+
+        /// <summary>Обновляет только цвета существующих поверхностей, без повторного подключения адаптеров.</summary>
+        /// <param name="previous">Токены предыдущего состояния окна.</param>
+        private void RefreshWindowAppearance(ThemePalette previous)
+        {
+            ThemePalette current = ThemeManager.PaletteFor(this);
+            ApplyFrameColor();
+            ForeColor = current.Text;
+            if (clientContent != null && !clientContent.IsDisposed) clientContent.BackColor = current.Window;
+            titleBar.ApplyTheme();
+#if DEBUG
+            long controlsStart = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+            ThemeControlStyler.RefreshWindowColors(this, previous, current);
+#if DEBUG
+            long specializedStart = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+            OnWindowPaletteChanged(previous, current);
+            Invalidate();
+#if DEBUG
+            long end = System.Diagnostics.Stopwatch.GetTimestamp();
+            double tickMs = 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            System.Diagnostics.Trace.WriteLine("TS-08 activation phases: " + Name +
+                "; controlsMs=" + ((specializedStart - controlsStart) * tickMs).ToString("F2") +
+                "; specializedMs=" + ((end - specializedStart) * tickMs).ToString("F2"));
+#endif
+        }
+
+        /// <summary>Даёт специализированным поверхностям возможность обновить только свои цвета.</summary>
+        /// <param name="previous">Палитра до изменения активности.</param>
+        /// <param name="current">Новая палитра данного окна.</param>
+        internal virtual void OnWindowPaletteChanged(ThemePalette previous, ThemePalette current) { }
+
+        /// <summary>Согласует фон рамки без изменения Padding, Bounds или настроек DWM.</summary>
+        private void ApplyFrameColor()
+        {
+            ThemePalette palette = ThemeManager.PaletteFor(this);
+            Color background = ThemeWindowFrame.ShouldDraw(this) ? palette.Grid : palette.Window;
+            if (BackColor == background) return;
+            bool previous = updatingFrame;
+            updatingFrame = true;
+            try { BackColor = background; }
+            finally { updatingFrame = previous; }
+        }
+
         /// <summary>Признак доступности изменения размеров для текущего типа окна.</summary>
         private bool allowResize = true;
         /// <summary>Ширина области изменения размеров в физических пикселях.</summary>
@@ -142,9 +226,14 @@ namespace time_schedule
         {
             base.OnShown(e);
             if (titleBar == null || IsDisposed || Disposing) return;
+            ThemePalette previous = ThemeManager.PaletteFor(this);
+            ThemeApplication.SynchronizeShownWindow(this);
             RefreshStandardControlTheme();
             if (AutoThemeStandardControls)
                 ObserveThemeContainers(this);
+            appearanceReady = true;
+            if (!IsWindowActive) RefreshWindowAppearance(ThemeManager.Palette);
+            else if (!ReferenceEquals(previous, ThemeManager.PaletteFor(this))) RefreshWindowAppearance(previous);
 #if DEBUG
             if (clientContent != null)
                 System.Diagnostics.Debug.WriteLine("TS-04 window shown: " + Name +
@@ -295,8 +384,7 @@ namespace time_schedule
                 if (Padding.Left != inset || Padding.Top != inset ||
                     Padding.Right != inset || Padding.Bottom != inset)
                     Padding = new Padding(inset);
-                Color frameBackground = inset != 0 ? ThemeManager.Palette.Grid : ThemeManager.Palette.Window;
-                if (BackColor != frameBackground) BackColor = frameBackground;
+                ApplyFrameColor();
                 ThemeWindowFrame.Apply(this);
                 if (clientContent != null && !clientContent.IsDisposed)
                     clientContent.Bounds = new Rectangle(inset, titleBar.Bottom,
@@ -350,7 +438,7 @@ namespace time_schedule
                 if (!preserveGeometry) originalClientSize = ClientSize;
                 var content = new Panel
                 {
-                    BackColor = ThemeManager.Palette.Window,
+                    BackColor = ThemeManager.PaletteFor(this).Window,
                     Bounds = new Rectangle(0, titleBar.Height, originalClientSize.Width, originalClientSize.Height),
                     Padding = preserveGeometry ? originalPadding : Padding.Empty,
                     Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right
@@ -435,7 +523,7 @@ namespace time_schedule
         private void ContentThemeChanged(object sender, EventArgs e)
         {
             if (clientContent != null && !clientContent.IsDisposed)
-                clientContent.BackColor = ThemeManager.Palette.Window;
+                clientContent.BackColor = ThemeManager.PaletteFor(this).Window;
         }
 
         /// <summary>Сохраняет системные стили Snap и resize только после подключения рабочего заголовка.</summary>

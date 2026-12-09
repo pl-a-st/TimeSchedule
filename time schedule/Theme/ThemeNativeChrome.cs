@@ -270,7 +270,7 @@ namespace time_schedule
         private void DrawPanelChrome(Graphics graphics, NativeRect window, Size size, Panel panel)
         {
             Rectangle outer = new Rectangle(Point.Empty, size);
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(source);
             if (panel.BorderStyle != BorderStyle.None && outer.Width > 2 && outer.Height > 2)
             {
                 int border = panel.BorderStyle == BorderStyle.Fixed3D ? 2 : 1;
@@ -377,8 +377,8 @@ namespace time_schedule
         /// <param name="restoreFrame">Штатная перерисовка могла затронуть текущий кадр.</param>
         private void PaintDataFrame(Size size, int edge, bool restoreFrame)
         {
-            var state = Tuple.Create(size, edge, source.Parent?.BackColor ?? ThemeManager.Palette.Window,
-                source.BackColor, ThemeVisuals.InputBorderColor(source.Enabled, source.ContainsFocus));
+            var state = Tuple.Create(size, edge, source.Parent?.BackColor ?? ThemeManager.PaletteFor(source).Window,
+                source.BackColor, ThemeVisuals.InputBorderColor(source.Enabled, source.ContainsFocus, ThemeManager.PaletteFor(source)));
             bool changed = dataFrame == null || !state.Equals(dataFrameState);
             if (!changed && !restoreFrame) return;
             IntPtr hwnd = Handle, dc = GetDCEx(hwnd, IntPtr.Zero, WindowDcFlags);
@@ -434,7 +434,7 @@ namespace time_schedule
         /// <param name="grid">Исходная таблица.</param>
         private void DrawGridFrame(Graphics graphics, Size size, DataGridView grid)
         {
-            Color border = ThemeVisuals.InputBorderColor(source.Enabled, source.ContainsFocus);
+            Color border = ThemeVisuals.InputBorderColor(source.Enabled, source.ContainsFocus, ThemeManager.PaletteFor(source));
             Rectangle bounds = new Rectangle(0, 0, size.Width - 1, size.Height - 1);
             using (var pen = new Pen(border)) graphics.DrawRectangle(pen, bounds);
             if (grid.BorderStyle == BorderStyle.Fixed3D && size.Width > 4 && size.Height > 4)
@@ -465,8 +465,8 @@ namespace time_schedule
                 for (IntPtr child = GetWindow(Handle, GwChild); child != IntPtr.Zero; child = GetWindow(child, GwHwndNext))
                     if (IsWindowVisible(child) && GetWindowRect(child, out NativeRect rect))
                         graphics.ExcludeClip(ToLocal(rect, window));
-                using (var brush = new SolidBrush(ThemeManager.Palette.Window)) graphics.FillRectangle(brush, outer);
-                using (var pen = new Pen(ThemeManager.Palette.Grid)) graphics.DrawRectangle(pen, frame);
+                using (var brush = new SolidBrush(ThemeManager.PaletteFor(source).Window)) graphics.FillRectangle(brush, outer);
+                using (var pen = new Pen(ThemeManager.PaletteFor(source).Grid)) graphics.DrawRectangle(pen, frame);
                 for (int i = 0; i < tabs.TabCount; i++)
                     if (i != tabs.SelectedIndex) DrawTabAt(graphics, tabs, i, origin);
                 if (tabs.SelectedIndex >= 0) DrawTabAt(graphics, tabs, tabs.SelectedIndex, origin);
@@ -508,7 +508,7 @@ namespace time_schedule
                 surface.Clear();
                 return Rectangle.Empty;
             }
-            var state = new ScrollFrameState { Info = info, Palette = ThemeManager.Palette,
+            var state = new ScrollFrameState { Info = info, Palette = ThemeManager.PaletteFor(source),
                 Background = ScrollBackground(), Enabled = source.Enabled, Focused = source.Focused };
             Bitmap image = null;
             try
@@ -533,7 +533,7 @@ namespace time_schedule
         /// <param name="horizontal">Горизонтальное направление.</param>
         private void DrawScroll(Graphics graphics, Rectangle track, ScrollBarInfo info, bool horizontal)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(source);
             Color background = ScrollBackground();
             using (var brush = new SolidBrush(background)) graphics.FillRectangle(brush, track);
             int extent = horizontal ? track.Width : track.Height;
@@ -552,7 +552,7 @@ namespace time_schedule
         /// <summary>Возвращает фон для той же области, которую занимает штатная полоса.</summary>
         private Color ScrollBackground()
         {
-            return source is ScrollBar ? source.Parent?.BackColor ?? ThemeManager.Palette.Window : source.BackColor;
+            return source is ScrollBar ? source.Parent?.BackColor ?? ThemeManager.PaletteFor(source).Window : source.BackColor;
         }
         /// <summary>Снимок всех входов отрисовки, позволяющий пропускать повторные кадры.</summary>
         private struct ScrollFrameState
@@ -681,7 +681,7 @@ namespace time_schedule
                     if (right >= bounds.Right || bounds.Bottom < 1) return;
                     dc = GetDCEx(hwnd, IntPtr.Zero, 0x00000002 | 0x00000010);
                     if (dc == IntPtr.Zero) return;
-                    ThemePalette palette = ThemeManager.Palette;
+                    ThemePalette palette = ThemeManager.PaletteFor(view);
                     using (Graphics graphics = Graphics.FromHdc(dc))
                     using (var brush = new SolidBrush(view.Enabled ? palette.Button : palette.ButtonDisabled))
                     using (var pen = new Pen(palette.Grid))

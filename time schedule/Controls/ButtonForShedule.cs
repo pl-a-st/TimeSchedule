@@ -59,13 +59,13 @@ namespace time_schedule
         protected override void OnPaint(PaintEventArgs e)
         {
             if (!UseTheme || ThemeBasicControls.IsPilot(this)) { base.OnPaint(e); return; }
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             Color fill = !Enabled ? palette.ButtonDisabled : themePressed ? palette.ButtonPressed :
                 themeHover ? palette.ButtonHover : ThemeAccent ? palette.Accent : palette.Button;
             Rectangle bounds = new Rectangle(0, 0, Width - 1, Height - 1);
             StyledButton.DrawSurface(e.Graphics, bounds,
                 Parent != null ? Parent.BackColor : palette.Window, fill,
-                Enabled ? palette.Text : ThemeVisuals.DisabledText, Text, Font,
+                Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette), Text, Font,
                 ThemeSquareCorners ? 0 : 4, Focused && ShowFocusCues, palette.Focus);
         }
         

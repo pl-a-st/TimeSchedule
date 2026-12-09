@@ -143,9 +143,9 @@ namespace time_schedule
         /// <summary>Сохраняет единый фон текста и общего поля в обеих темах.</summary>
         private void ApplyEditorTheme()
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             editor.BackColor = Enabled ? palette.Surface : palette.ButtonDisabled;
-            editor.ForeColor = Enabled ? palette.Text : ThemeVisuals.DisabledText;
+            editor.ForeColor = Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette);
             editor.Font = picker.Font;
         }
 
@@ -161,7 +161,7 @@ namespace time_schedule
         /// <summary>Рисует постоянное оформление, не открывая поверхность Windows при фокусе.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(Parent == null ? palette.Window : Parent.BackColor);
             if (Width <= 2 || Height <= 2) return;
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -184,21 +184,21 @@ namespace time_schedule
                     finally { e.Graphics.Restore(state); }
                 }
                 if (button.Left > 5)
-                    using (var separator = new Pen(Enabled ? Color.FromArgb(85, palette.Grid) : ThemeVisuals.InputBorderColor(false, false)))
+                    using (var separator = new Pen(Enabled ? Color.FromArgb(85, palette.Grid) : ThemeVisuals.InputBorderColor(false, false, palette)))
                         e.Graphics.DrawLine(separator, button.Left, 5, button.Left, Height - 6);
                 using (var pen = new Pen(ThemeVisuals.InputBorderColor(Enabled,
-                    editor.Focused || picker.ContainsFocus)))
+                    editor.Focused || picker.ContainsFocus, palette)))
                     e.Graphics.DrawPath(pen, path);
             }
             if (!editing)
             {
                 Rectangle text = new Rectangle(6, 0, Math.Max(0, button.Left - 9), Height);
                 TextRenderer.DrawText(e.Graphics, picker.Text, picker.Font, text,
-                    Enabled ? palette.Text : ThemeVisuals.DisabledText,
+                    Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette),
                     TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.SingleLine |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             }
-            DrawCalendarIcon(e.Graphics, button, Enabled ? palette.Text : ThemeVisuals.DisabledText);
+            DrawCalendarIcon(e.Graphics, button, Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette));
         }
 
         /// <summary>Область кнопки календаря, общая для рисования и обработки нажатий.</summary>

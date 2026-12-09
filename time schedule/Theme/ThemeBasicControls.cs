@@ -110,7 +110,7 @@ namespace time_schedule
             var control = (Control)sender;
             if (control.IsDisposed || !IsPilot(control)) return;
             if (!control.Enabled) SetSpaceState(control, false);
-            Apply(control, ThemeManager.Palette);
+            Apply(control, ThemeManager.PaletteFor(control));
             control.Invalidate();
         }
 
@@ -160,7 +160,7 @@ namespace time_schedule
         {
             var control = (Control)sender;
             if (!IsPilot(control) || control.ClientSize.Width < 2 || control.ClientSize.Height < 2) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(control);
             if (control is ButtonBase button)
             {
                 if (IsPushButton(button)) PaintPushButton(button, e.Graphics, palette);

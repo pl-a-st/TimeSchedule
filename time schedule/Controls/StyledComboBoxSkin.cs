@@ -82,7 +82,7 @@ namespace time_schedule
         /// </summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(Parent == null ? palette.Window : Parent.BackColor);
             Rectangle outer = new Rectangle(0, 0, Width - 1, Height - 1);
             if (outer.Width < 3 || outer.Height < 3) return;
@@ -91,7 +91,7 @@ namespace time_schedule
             Rectangle arrow = ArrowBounds;
             using (GraphicsPath path = ThemeVisuals.InputPath(outer))
             using (SolidBrush surface = new SolidBrush(Enabled ? palette.Surface : palette.ButtonDisabled))
-            using (Pen border = new Pen(ThemeVisuals.InputBorderColor(Enabled, combo.ContainsFocus)))
+            using (Pen border = new Pen(ThemeVisuals.InputBorderColor(Enabled, combo.ContainsFocus, palette)))
             {
                 Rectangle interior = Rectangle.Inflate(outer, -2, -2);
                 if (interior.Width > 0 && interior.Height > 0)
@@ -111,17 +111,17 @@ namespace time_schedule
                 }
                 if (arrow.Left > 5)
                 {
-                    using (Pen separator = new Pen(Enabled ? Color.FromArgb(85, palette.Grid) : ThemeVisuals.InputBorderColor(false, false)))
+                    using (Pen separator = new Pen(Enabled ? Color.FromArgb(85, palette.Grid) : ThemeVisuals.InputBorderColor(false, false, palette)))
                         e.Graphics.DrawLine(separator, arrow.Left, 5, arrow.Left, Height - 6);
                 }
                 e.Graphics.DrawPath(border, path);
             }
-            ThemeVisuals.DrawDropDownArrow(e.Graphics, arrow, Enabled);
+            ThemeVisuals.DrawDropDownArrow(e.Graphics, arrow, Enabled, palette);
             int inset = unifiedLayout ? StyledInputFrame.ContentInset : 8;
             Rectangle text = new Rectangle(inset, 0, Math.Max(0, arrow.Left - inset - 4), Height);
             if (text.Width > 0)
                 TextRenderer.DrawText(e.Graphics, combo.Text, combo.Font, text,
-                    Enabled ? palette.Text : ThemeVisuals.DisabledText,
+                    Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette),
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
                     (unifiedLayout ? TextFormatFlags.NoPadding : (TextFormatFlags)0));
@@ -274,7 +274,7 @@ namespace time_schedule
         internal void ApplyTheme()
         {
             if (combo.IsDisposed) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(combo);
             Control.BackColor = palette.Surface;
             combo.BackColor = palette.Surface;
             combo.ForeColor = palette.Text;

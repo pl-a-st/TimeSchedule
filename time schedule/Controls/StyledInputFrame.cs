@@ -41,7 +41,7 @@ namespace time_schedule
             TabStop = false;
             Margin = Padding.Empty;
             Padding = Padding.Empty;
-            BackColor = ThemeManager.Palette.Window;
+            BackColor = ThemeManager.PaletteFor(this).Window;
             ThemeManager.Changed += ThemeChanged;
             input.Enter += InputFocusChanged;
             input.Leave += InputFocusChanged;
@@ -211,11 +211,11 @@ namespace time_schedule
         /// <summary>Рисует матовую рамку с радиусом четыре пикселя из общей палитры.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            ThemePalette colors = ThemeManager.Palette;
+            ThemePalette colors = ThemeManager.PaletteFor(this);
             e.Graphics.Clear(Parent == null ? colors.Window : Parent.BackColor);
             Rectangle bounds = new Rectangle(0, 0, Width - 1, FrameHeight - 1);
             if (bounds.Width < 2 || bounds.Height < 2) return;
-            Color outline = ThemeVisuals.InputBorderColor(input.Enabled, input.ContainsFocus);
+            Color outline = ThemeVisuals.InputBorderColor(input.Enabled, input.ContainsFocus, colors);
             e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
             using (GraphicsPath shape = ThemeVisuals.InputPath(bounds))
             using (SolidBrush fill = new SolidBrush(input.BackColor))
@@ -245,9 +245,9 @@ namespace time_schedule
         private void UpdateTrialInputColors()
         {
             if (!preserveLayout || input.IsDisposed || input is TextBoxBase) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(this);
             Color background = input.Enabled ? palette.Surface : palette.ButtonDisabled;
-            Color foreground = input.Enabled ? palette.Text : ThemeVisuals.DisabledText;
+            Color foreground = input.Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette);
             if (input.BackColor != background) input.BackColor = background;
             if (input.ForeColor != foreground) input.ForeColor = foreground;
         }
@@ -391,7 +391,7 @@ namespace time_schedule
         /// <summary>Оставляет отрисовку единственной рамки существующим поверхностям списка.</summary>
         protected override void OnPaint(PaintEventArgs e)
         {
-            e.Graphics.Clear(Parent == null ? ThemeManager.Palette.Window : Parent.BackColor);
+            e.Graphics.Clear(Parent == null ? ThemeManager.PaletteFor(this).Window : Parent.BackColor);
         }
 
         /// <summary>Использует общий декоратор для свободного ввода.</summary>

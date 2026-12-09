@@ -215,7 +215,7 @@ namespace time_schedule
         private void ApplyTheme()
         {
             themeTitle.Text = ThemeManager.Current == ThemeKind.Dark ? "Тёмная тема" : "Светлая тема";
-            themeTitle.ForeColor = ThemeManager.Palette.Text;
+            themeTitle.ForeColor = ThemeManager.PaletteFor(this).Text;
             Invalidate(true);
         }
     }

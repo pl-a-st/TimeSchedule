@@ -76,7 +76,7 @@ namespace time_schedule
         {
             Control control = (Control)sender;
             if (control.IsDisposed || !ThemeBasicControls.IsPilot(control)) return;
-            if (control is DataGridView grid) ApplyGrid(grid, ThemeManager.Palette);
+            if (control is DataGridView grid) ApplyGrid(grid, ThemeManager.PaletteFor(grid));
             control.Invalidate();
         }
         /// <summary>Оформляет наследуемые стили таблицы без изменения состава столбцов, сортировки и данных.</summary>
@@ -116,7 +116,7 @@ namespace time_schedule
             if (!ThemeBasicControls.IsPilot(grid) || e.Handled) return;
             if (e.RowIndex < 0 || e.ColumnIndex < 0)
             {
-                PaintGridHeader(e);
+                PaintGridHeader(grid, e);
                 return;
             }
             bool focus = (e.PaintParts & DataGridViewPaintParts.Focus) != 0 && grid.Focused &&
@@ -138,18 +138,18 @@ namespace time_schedule
             if (focus) parts &= ~DataGridViewPaintParts.Focus;
             if (!glyph.IsEmpty) parts &= ~DataGridViewPaintParts.ContentForeground;
             e.Paint(e.ClipBounds, parts);
-            if (!glyph.IsEmpty) DrawCheck(e.Graphics, glyph, state, grid.Enabled);
-            if (focus) ThemeBasicControls.DrawFocus(e.Graphics, Rectangle.Inflate(e.CellBounds, -2, -2), 0, ThemeManager.Palette.Focus);
+            if (!glyph.IsEmpty) DrawCheck(e.Graphics, glyph, state, grid.Enabled, ThemeManager.PaletteFor(grid));
+            if (focus) ThemeBasicControls.DrawFocus(e.Graphics, Rectangle.Inflate(e.CellBounds, -2, -2), 0, ThemeManager.PaletteFor(grid).Focus);
             e.Handled = true;
         }
         /// <summary>Заменяет системный объёмный контур заголовка, сохраняя текст, сортировку и другие штатные пиктограммы.</summary>
         /// <param name="e">Параметры штатной отрисовки заголовка.</param>
-        private static void PaintGridHeader(DataGridViewCellPaintingEventArgs e)
+        private static void PaintGridHeader(DataGridView grid, DataGridViewCellPaintingEventArgs e)
         {
             if ((e.PaintParts & DataGridViewPaintParts.Border) == 0 || e.CellBounds.Width < 2 || e.CellBounds.Height < 2) return;
             e.Paint(e.ClipBounds, e.PaintParts & ~DataGridViewPaintParts.Border);
             Rectangle bounds = e.CellBounds;
-            using (var pen = new Pen(ThemeManager.Palette.Grid))
+            using (var pen = new Pen(ThemeManager.PaletteFor(grid).Grid))
             {
                 if (e.RowIndex == -1) e.Graphics.DrawLine(pen, bounds.Left, bounds.Top, bounds.Right - 1, bounds.Top);
                 e.Graphics.DrawLine(pen, bounds.Right - 1, bounds.Top, bounds.Right - 1, bounds.Bottom - 1);
@@ -164,7 +164,7 @@ namespace time_schedule
             TreeView tree = (TreeView)sender;
             if (!ThemeBasicControls.IsPilot(tree) || e.Bounds.Width < 1 || e.Bounds.Height < 1 || tree.RightToLeft == RightToLeft.Yes)
             { e.DrawDefault = true; return; }
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(tree);
             bool selected = (e.State & TreeNodeStates.Selected) != 0 && (tree.Focused || !tree.HideSelection);
             Color background = !tree.Enabled ? palette.ButtonDisabled : selected ? palette.ButtonHover :
                 e.Node.BackColor.IsEmpty ? palette.Surface : e.Node.BackColor;
@@ -207,7 +207,7 @@ namespace time_schedule
         {
             ListView view = (ListView)sender;
             if (!ThemeBasicControls.IsPilot(view) || !IsPlainDetails(view)) { e.DrawDefault = true; return; }
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(view);
             using (var brush = new SolidBrush(view.Enabled ? palette.Button : palette.ButtonDisabled))
                 e.Graphics.FillRectangle(brush, e.Bounds);
             using (var pen = new Pen(palette.Grid))
@@ -228,7 +228,7 @@ namespace time_schedule
         {
             ListView view = (ListView)sender;
             if (!ThemeBasicControls.IsPilot(view) || !IsPlainDetails(view)) { e.DrawDefault = true; return; }
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(view);
             bool selected = e.Item.Selected && (view.Focused || !view.HideSelection) && (view.FullRowSelect || e.ColumnIndex == 0);
             Color background = !view.Enabled ? palette.ButtonDisabled : selected ? palette.ButtonHover :
                 e.Item.UseItemStyleForSubItems ? e.Item.BackColor : e.SubItem.BackColor;
@@ -266,9 +266,8 @@ namespace time_schedule
         /// <param name="glyph">Границы отметки.</param>
         /// <param name="state">Проверяемое состояние.</param>
         /// <param name="enabled">Доступность контрола.</param>
-        private static void DrawCheck(Graphics graphics, Rectangle glyph, CheckState state, bool enabled)
+        private static void DrawCheck(Graphics graphics, Rectangle glyph, CheckState state, bool enabled, ThemePalette palette)
         {
-            ThemePalette palette = ThemeManager.Palette;
             ThemeBasicControls.DrawCheckGlyph(graphics, glyph, state,
                 !enabled ? palette.ButtonDisabled : state == CheckState.Unchecked ? palette.Surface : palette.Accent,
                 enabled ? palette.Text : palette.MutedText, enabled ? palette.MutedText : palette.Grid);
@@ -321,12 +320,12 @@ namespace time_schedule
         /// <param name="state">Флаги ODS Windows.</param>
         private static void DrawCheckedItem(CheckedListBox list, Graphics graphics, Rectangle bounds, int index, uint state)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(list);
             Color background = !list.Enabled ? palette.ButtonDisabled : (state & 1) != 0 ? palette.ButtonHover : palette.Surface;
             using (var brush = new SolidBrush(background)) graphics.FillRectangle(brush, bounds);
             int size = Math.Min(bounds.Height - 3, Math.Max(8, (int)Math.Round(11 * graphics.DpiX / 96f)));
             Rectangle glyph = new Rectangle(bounds.Left + 2, bounds.Top + (bounds.Height - size) / 2, size, size);
-            DrawCheck(graphics, glyph, list.GetItemCheckState(index), list.Enabled);
+            DrawCheck(graphics, glyph, list.GetItemCheckState(index), list.Enabled, palette);
             Rectangle text = Rectangle.FromLTRB(glyph.Right + 5, bounds.Top, bounds.Right - 2, bounds.Bottom);
             if (list.Tag is TaskFilterKind kind && kind == TaskFilterKind.Color)
                 DrawFilterColor(graphics, list.GetItemText(list.Items[index]), ref text);

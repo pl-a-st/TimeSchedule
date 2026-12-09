@@ -9,6 +9,9 @@ namespace time_schedule
     /// <summary>Единое применение цветов и типографики к штатным WinForms-контролам без замены их поведения.</summary>
     internal static class ThemeControlStyler
     {
+        /// <summary>Поддеревья, оформленные существующим адаптером; семантические образцы сюда не включаются.</summary>
+        private static readonly ConditionalWeakTable<Control, object> themedSurfaces = new ConditionalWeakTable<Control, object>();
+
         /// <summary>Прокрутки, уже подключённые к существующим спискам.</summary>
         private static readonly ConditionalWeakTable<ListBox, StyledListScrollBar> listScrollBars =
             new ConditionalWeakTable<ListBox, StyledListScrollBar>();
@@ -76,9 +79,10 @@ namespace time_schedule
         internal static void Apply(Control root, Font font, Control excluded = null)
         {
             if (root == null || root.IsDisposed || root is StyledTitleBar || root is StyledThemeSwitch) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(root);
             if (font != null) root.Font = font;
-            if (root == excluded) return;
+            if (root == excluded) { themedSurfaces.Remove(root); return; }
+            themedSurfaces.GetValue(root, key => new object());
 
             if (root is ComboBox comboBox)
                 EnableComboList(comboBox);
@@ -155,6 +159,100 @@ namespace time_schedule
             root.Invalidate();
         }
 
+        /// <summary>Обновляет цвета уже оформленных элементов, не изменяя адаптеры, геометрию и значения.</summary>
+        /// <param name="root">Дерево существующих контролов окна.</param>
+        /// <param name="previous">Палитра, из которой получены текущие цвета.</param>
+        /// <param name="current">Палитра нового состояния.</param>
+        internal static void RefreshWindowColors(Control root, ThemePalette previous, ThemePalette current)
+        {
+            RefreshWindowColors(root, previous, current, new HashSet<ToolStrip>(), false);
+        }
+
+        /// <summary>Обходит поверхности один раз; общие контекстные меню не перекрашиваются для каждого потребителя.</summary>
+        /// <param name="root">Текущий контрол дерева.</param>
+        /// <param name="previous">Предыдущая палитра.</param>
+        /// <param name="current">Новая палитра.</param>
+        /// <param name="menus">Уже обработанные меню данного окна.</param>
+        /// <param name="decoratorChild">Внутренность созданного оформителем поля.</param>
+        private static void RefreshWindowColors(Control root, ThemePalette previous, ThemePalette current,
+            HashSet<ToolStrip> menus, bool decoratorChild)
+        {
+            if (root.IsDisposed || root.Disposing || root is StyledTitleBar) return;
+            bool decorator = root is StyledInputFrame || root is StyledDatePickerSkin ||
+                root is StyledComboBoxSkin || root is StyledFieldAdornment || root is StyledNumericSpinner;
+            bool themed = themedSurfaces.TryGetValue(root, out _) || decorator || decoratorChild;
+            if (themed && !(root is Form)) RefreshSurfaceColors(root, previous, current);
+            if (root is DataGridView grid && themed) RefreshGridColors(grid, previous, current);
+            if (root is MonthCalendar calendar && themed) ThemeIndicatorControls.RefreshWindowColors(calendar, current);
+            if (root is ToolStrip strip && menus.Add(strip))
+                ThemeContainerControls.RefreshMenuColors(strip, current);
+            if (root.ContextMenuStrip != null && menus.Add(root.ContextMenuStrip))
+                ThemeContainerControls.RefreshMenuColors(root.ContextMenuStrip, current);
+            if (root.IsHandleCreated && root.Visible && !(root is Form) && !(root is TextBoxBase) &&
+                (themed || root.GetType().Assembly == typeof(ThemeControlStyler).Assembly))
+                root.Invalidate();
+            if (!root.HasChildren) return;
+            foreach (Control child in root.Controls)
+                RefreshWindowColors(child, previous, current, menus, decorator || decoratorChild || themed && (root is NumericUpDown || root is DataGridView));
+        }
+
+        /// <summary>Переносит только тематические токены свойств нативных поверхностей на новое состояние.</summary>
+        /// <param name="root">Нативный элемент с тематическими цветами.</param>
+        /// <param name="previous">Предыдущее состояние окна.</param>
+        /// <param name="current">Новое состояние окна.</param>
+        private static void RefreshSurfaceColors(Control root, ThemePalette previous, ThemePalette current)
+        {
+            Color background = previous.Translate(root.BackColor, current);
+            Color foreground = previous.Translate(root.ForeColor, current);
+            if (background != root.BackColor) root.BackColor = background;
+            if (foreground != root.ForeColor) root.ForeColor = foreground;
+            if (root is ButtonBase button)
+            {
+                Color borderColor = previous.Translate(button.FlatAppearance.BorderColor, current);
+                if (button.FlatAppearance.BorderColor != borderColor) button.FlatAppearance.BorderColor = borderColor;
+                Color mouseOverBackColor = previous.Translate(button.FlatAppearance.MouseOverBackColor, current);
+                if (button.FlatAppearance.MouseOverBackColor != mouseOverBackColor) button.FlatAppearance.MouseOverBackColor = mouseOverBackColor;
+                Color mouseDownBackColor = previous.Translate(button.FlatAppearance.MouseDownBackColor, current);
+                if (button.FlatAppearance.MouseDownBackColor != mouseDownBackColor) button.FlatAppearance.MouseDownBackColor = mouseDownBackColor;
+                Color checkedBackColor = previous.Translate(button.FlatAppearance.CheckedBackColor, current);
+                if (button.FlatAppearance.CheckedBackColor != checkedBackColor) button.FlatAppearance.CheckedBackColor = checkedBackColor;
+            }
+            if (root is LinkLabel link)
+            {
+                link.LinkColor = previous.Translate(link.LinkColor, current);
+                link.ActiveLinkColor = previous.Translate(link.ActiveLinkColor, current);
+                link.VisitedLinkColor = previous.Translate(link.VisitedLinkColor, current);
+                link.DisabledLinkColor = previous.Translate(link.DisabledLinkColor, current);
+            }
+            if (root is TreeView tree) tree.LineColor = previous.Translate(tree.LineColor, current);
+            if (root is DateTimePicker picker)
+            {
+                picker.CalendarMonthBackground = previous.Translate(picker.CalendarMonthBackground, current);
+                picker.CalendarForeColor = previous.Translate(picker.CalendarForeColor, current);
+                picker.CalendarTitleBackColor = previous.Translate(picker.CalendarTitleBackColor, current);
+                picker.CalendarTitleForeColor = previous.Translate(picker.CalendarTitleForeColor, current);
+                picker.CalendarTrailingForeColor = previous.Translate(picker.CalendarTrailingForeColor, current);
+            }
+        }
+
+        /// <summary>Меняет только наследуемые цвета уже созданной таблицы, не читая её строки.</summary>
+        /// <param name="grid">Существующая таблица и её общие стили.</param>
+        /// <param name="previous">Предыдущее состояние окна.</param>
+        /// <param name="current">Новое состояние окна.</param>
+        private static void RefreshGridColors(DataGridView grid, ThemePalette previous, ThemePalette current)
+        {
+            grid.BackgroundColor = previous.Translate(grid.BackgroundColor, current);
+            grid.GridColor = previous.Translate(grid.GridColor, current);
+            foreach (DataGridViewCellStyle style in new[] { grid.DefaultCellStyle, grid.RowsDefaultCellStyle,
+                grid.AlternatingRowsDefaultCellStyle, grid.ColumnHeadersDefaultCellStyle, grid.RowHeadersDefaultCellStyle })
+            {
+                style.BackColor = previous.Translate(style.BackColor, current);
+                style.ForeColor = previous.Translate(style.ForeColor, current);
+                style.SelectionBackColor = previous.Translate(style.SelectionBackColor, current);
+                style.SelectionForeColor = previous.Translate(style.SelectionForeColor, current);
+            }
+        }
+
         /// <summary>Оформляет недоступное текстовое поле тем же приглушённым фоном, что и остальные заблокированные элементы.</summary>
         private static void ApplyTextInputTheme(TextBoxBase input)
         {
@@ -171,9 +269,9 @@ namespace time_schedule
         private static void ApplyTextInputColors(TextBoxBase input)
         {
             if (input.IsDisposed) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(input);
             Color background = input.Enabled ? palette.Surface : palette.ButtonDisabled;
-            Color foreground = input.Enabled ? palette.Text : ThemeVisuals.DisabledText;
+            Color foreground = input.Enabled ? palette.Text : ThemeVisuals.DisabledTextFor(palette);
             if (input.BackColor != background) input.BackColor = background;
             if (input.ForeColor != foreground) input.ForeColor = foreground;
             input.Invalidate();
@@ -464,7 +562,7 @@ namespace time_schedule
         private static void DrawListItem(object sender, DrawItemEventArgs e)
         {
             ListBox list = (ListBox)sender;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(list);
             bool selected = list.Enabled && (e.State & DrawItemState.Selected) != 0;
             Color background = !list.Enabled ? palette.ButtonDisabled :
                 selected ? palette.ButtonHover : palette.Surface;
@@ -625,7 +723,7 @@ namespace time_schedule
         private static void ApplyComboPopupColors(ComboBox combo)
         {
             if (combo.IsDisposed) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(combo);
             if (combo.BackColor != palette.Surface) combo.BackColor = palette.Surface;
             if (combo.ForeColor != palette.Text) combo.ForeColor = palette.Text;
             if (combo.DrawMode == DrawMode.Normal) combo.DrawMode = DrawMode.OwnerDrawFixed;
@@ -650,7 +748,7 @@ namespace time_schedule
         internal static void DrawComboItem(object sender, DrawItemEventArgs e)
         {
             ComboBox combo = (ComboBox)sender;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(combo);
             bool selected = combo.Enabled && (e.State & DrawItemState.Selected) != 0;
             Color background = !combo.Enabled ? palette.ButtonDisabled :
                 selected ? palette.ButtonHover : palette.Surface;

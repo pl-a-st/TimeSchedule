@@ -58,7 +58,7 @@ namespace time_schedule
         /// <summary>Рисует простую подсказку в штатных границах, сохраняя определённый WinForms размер окна.</summary>
         private static void DrawTip(object sender, DrawToolTipEventArgs e)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(e.AssociatedControl);
             try
             {
                 using (var brush = new SolidBrush(palette.Surface)) e.Graphics.FillRectangle(brush, e.Bounds);
@@ -126,7 +126,7 @@ namespace time_schedule
                 if (source.IsDisposed || source.Disposing || !source.IsHandleCreated || !ThemeBasicControls.IsPilot(source)) return;
                 IntPtr hwnd = SendMessage(source.Handle, source is TreeView ? TreeGetToolTips : ListGetToolTips, IntPtr.Zero, IntPtr.Zero);
                 if (hwnd == IntPtr.Zero || !IsWindow(hwnd)) { themed = IntPtr.Zero; applied = null; return; }
-                ThemePalette palette = ThemeManager.Palette;
+                ThemePalette palette = ThemeManager.PaletteFor(source);
                 if (themed == hwnd && ReferenceEquals(applied, palette)) return;
                 try
                 {

@@ -45,6 +45,12 @@ namespace time_schedule
             adapter.RefreshTheme(palette);
         }
 
+        /// <summary>Обновляет только цвета уже подключённого отдельного календаря.</summary>
+        internal static void RefreshWindowColors(MonthCalendar calendar, ThemePalette palette)
+        {
+            if (attached.TryGetValue(calendar, out ThemeIndicatorControls adapter)) adapter.RefreshTheme(palette);
+        }
+
         /// <summary>Подписывается на жизненный цикл исходного HWND, не создавая его принудительно.</summary>
         /// <param name="control">Оформляемый контрол.</param>
         private ThemeIndicatorControls(Control control)
@@ -65,7 +71,7 @@ namespace time_schedule
             if (Handle != IntPtr.Zero) ReleaseHandle();
             AssignHandle(source.Handle);
             calendarThemeDisabled = false;
-            RefreshTheme(ThemeManager.Palette);
+            RefreshTheme(ThemeManager.PaletteFor(source));
         }
 
         /// <summary>Отвязывается от уничтоженного HWND.</summary>
@@ -96,7 +102,7 @@ namespace time_schedule
         }
 
         /// <summary>Обновляет цвета при изменении доступности и контейнера.</summary>
-        private void AppearanceChanged(object sender, EventArgs e) { RefreshTheme(ThemeManager.Palette); }
+        private void AppearanceChanged(object sender, EventArgs e) { RefreshTheme(ThemeManager.PaletteFor(source)); }
 
         /// <summary>Обновляет оформление без изменения размеров, значения и диапазона.</summary>
         /// <param name="palette">Действующая палитра.</param>
@@ -183,7 +189,7 @@ namespace time_schedule
                 source.Invalidate();
             }
             if (source is MonthCalendar calendar && ThemeCalendarChrome.IsNavigationMessage(m.Msg))
-                ThemeCalendarChrome.DrawNavigation(Handle, calendar.Enabled, calendar.RightToLeft == RightToLeft.Yes);
+                ThemeCalendarChrome.DrawNavigation(Handle, calendar.Enabled, calendar.RightToLeft == RightToLeft.Yes, ThemeManager.PaletteFor(calendar));
 
         }
 
@@ -210,7 +216,7 @@ namespace time_schedule
         /// <param name="progress">Значение и размеры исходного контрола.</param>
         private void DrawProgress(Graphics graphics, ProgressBar progress)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(source);
             graphics.Clear(progress.Parent?.BackColor ?? palette.Window);
             Rectangle outer = new Rectangle(1, 1, progress.Width - 3, progress.Height - 3);
             if (outer.Width < 2 || outer.Height < 2) return;
@@ -276,7 +282,7 @@ namespace time_schedule
         /// <param name="draw">Геометрия текущей части.</param>
         private bool DrawTrackPart(Graphics graphics, TrackBar track, NativeDraw draw)
         {
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(source);
             Rectangle bounds = draw.Bounds.Rectangle;
             if ((TrackPart)draw.Item.ToUInt64() != TrackPart.Ticks && (bounds.Width < 1 || bounds.Height < 1)) return false;
             switch ((TrackPart)draw.Item.ToUInt64())
