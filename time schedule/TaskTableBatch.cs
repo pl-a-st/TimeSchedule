@@ -24,6 +24,16 @@ namespace time_schedule
         internal readonly string Revision;
         /// <summary>Номер строки книги, 0 для списка.</summary>
         internal readonly int SourceRow;
+        /// <summary>Адреса назначенных ячеек источника по смысловым полям.</summary>
+        internal string[] ExcelAddresses;
+        /// <summary>Ошибки исходных ячеек, действуют до ручного исправления соответствующего поля.</summary>
+        internal Dictionary<int, string> ExcelErrors;
+        /// <summary>Поля, для которых обнаружены ошибки текущей проверки, включая участников конфликта.</summary>
+        internal readonly HashSet<TaskField> ErrorFields = new HashSet<TaskField>();
+        /// <summary>Значения, вычисленные в текущем предпросмотре, включая ручные пересчёты.</summary>
+        internal readonly HashSet<TaskField> CalculatedFields = new HashSet<TaskField>();
+        /// <summary>Поля, рассчитанные при редактировании черновика и сохранённые в Input.</summary>
+        internal readonly HashSet<TaskField> CalculatedEdits = new HashSet<TaskField>();
         /// <summary>Флажок участия в импорте либо выбора для операций списка.</summary>
         internal bool Checked;
         /// <summary>Сравниваемые прежние и подготовленные значения, отдельно от ввода.</summary>
@@ -45,11 +55,57 @@ namespace time_schedule
             ResetDisplay();
         }
 
+        /// <summary>Копирует черновик для независимой проверки области операции, сохраняя исходные данные Excel.</summary>
+        internal TaskTableRow CopyDraft()
+        {
+            var copy = new TaskTableRow(Initial, Original, SourceRow) { Checked = Checked,
+                ExcelAddresses = ExcelAddresses, ExcelErrors = ExcelErrors };
+            Array.Copy(Input, copy.Input, Input.Length);
+            copy.CalculatedEdits.UnionWith(CalculatedEdits);
+            return copy;
+        }
+
+        /// <summary>Переносит рассчитанные значения и диагностику независимого предпросмотра, не меняя ввод.</summary>
+        /// <param name="checkedRow">Проверенная копия строки.</param>
+        internal void CopyPreview(TaskTableRow checkedRow)
+        {
+            Before = checkedRow.Before; Display = checkedRow.Display; Error = checkedRow.Error; Action = checkedRow.Action;
+            ErrorFields.Clear(); ErrorFields.UnionWith(checkedRow.ErrorFields);
+            CalculatedFields.Clear(); CalculatedFields.UnionWith(checkedRow.CalculatedFields);
+        }
+
         /// <summary>Сбрасывает вычисленный предпросмотр, не меняя ввод.</summary>
         internal void ResetDisplay()
         {
             Before = (string[])Initial.Clone(); Display = (string[])Input.Clone(); Error = ""; Action = "";
+            ErrorFields.Clear(); CalculatedFields.Clear(); CalculatedFields.UnionWith(CalculatedEdits);
         }
+
+        /// <summary>Добавляет короткую ошибку по одному логическому полю с адресами только участвующих ячеек.</summary>
+        /// <param name="field">Основное поле, причина проверки.</param>
+        /// <param name="message">Краткое объяснение причины.</param>
+        /// <param name="related">Другие поля того же конфликта.</param>
+        internal void Problem(TaskField field, string message, params TaskField[] related)
+        {
+            var fields = new[] { field }.Concat(related).Distinct().ToArray();
+            ErrorFields.UnionWith(fields);
+            string text = message.Trim().TrimEnd('.');
+            if (SourceRow != 0)
+            {
+                string label = field == TaskField.Days ? "Раб. дни" :
+                    (int)field < ExcelMapping.Labels.Length ? ExcelMapping.Labels[(int)field] :
+                    field == TaskField.Color ? "Цвет" : field == TaskField.Status ? "Статус" : "Приоритет";
+                var addresses = fields.OrderBy(f => f).Where(f => ExcelAddresses != null && (int)f < ExcelAddresses.Length)
+                    .Select(f => ExcelAddresses[(int)f]).Where(a => !string.IsNullOrEmpty(a)).Distinct().ToArray();
+                text = label + " — " + text + (addresses.Length == 0 ? "" : " — Яч: " + string.Join("; ", addresses));
+            }
+            Error += (Error.Length == 0 ? "" : " | ") + text;
+        }
+
+        /// <summary>Исходную ошибку Excel нужно устранить вводом, а не неявно замещать расчётом.</summary>
+        internal bool HasSourceError(TaskField field) => ExcelErrors != null &&
+            ExcelErrors.ContainsKey((int)field) && Input[(int)field] == Initial[(int)field] &&
+            !CalculatedEdits.Contains(field);
 
         /// <summary>Открывает задачу списка без изменения объекта календаря.</summary>
         internal static TaskTableRow FromTask(Task task) => new TaskTableRow(Values(task), task);
@@ -71,13 +127,13 @@ namespace time_schedule
         {
             var values = new string[(int)TaskField.Count];
             Array.Copy(raw.Values, values, Math.Min(raw.Values.Length, 8));
-            if (!raw.Errors.Any(e => e.StartsWith("C:"))) values[2] = DateText(raw.Spec.Start);
-            else values[2] = "Ошибка даты: " + values[2];
-            if (!raw.Errors.Any(e => e.StartsWith("D:"))) values[3] = DateText(raw.Spec.Finish);
-            else values[3] = "Ошибка даты: " + values[3];
-            if (raw.Errors.Any(e => e.StartsWith("B:"))) values[1] = "#ОШИБКА Excel";
-            if (raw.Errors.Any(e => e.StartsWith("F:"))) values[5] = "#ОШИБКА Excel";
-            return new TaskTableRow(values, source: raw.Row);
+            if (raw.FieldErrors.ContainsKey(2)) values[2] = "Ошибка даты: " + values[2];
+            else if (!string.IsNullOrWhiteSpace(values[2])) values[2] = DateText(raw.Spec.Start);
+            if (raw.FieldErrors.ContainsKey(3)) values[3] = "Ошибка даты: " + values[3];
+            else if (!string.IsNullOrWhiteSpace(values[3])) values[3] = DateText(raw.Spec.Finish);
+            if (raw.FieldErrors.ContainsKey(1)) values[1] = "#ОШИБКА Excel";
+            if (raw.FieldErrors.ContainsKey(5)) values[5] = "#ОШИБКА Excel";
+            return new TaskTableRow(values, source: raw.Row) { ExcelAddresses = raw.Addresses, ExcelErrors = raw.FieldErrors };
         }
     }
 
@@ -147,6 +203,8 @@ namespace time_schedule
         {
             DateTime date = Date(start);
             long count = Number(days);
+            if (count > (DateTimePicker.MaximumDateTime - date).Days + 1L)
+                throw new InvalidDataException("Длительность выходит за допустимый диапазон дат.");
             while (true)
             {
                 if (BatchTaskCreation.IsWorkingDay(date, settings.Holidays) && --count == 0)
@@ -165,8 +223,10 @@ namespace time_schedule
         /// <param name="people">Согласованный справочник исполнителей.</param>
         /// <param name="settings">Календарь и дерево на момент проверки.</param>
         /// <param name="defaultColor">Исходный RGB вновь создаваемой задачи.</param>
+        /// <param name="removed">Удалённые из предпросмотра строки; их временные ключи нужны только для отвязки.</param>
         internal static TaskTablePlan Prepare(string file, IEnumerable<TaskTableRow> input, bool import,
-            ListTasks snapshot, ListPersons people, BatchSettings settings, Color defaultColor)
+            ListTasks snapshot, ListPersons people, BatchSettings settings, Color defaultColor,
+            IEnumerable<TaskTableRow> removed = null)
         {
             var plan = new TaskTablePlan { File = file, Settings = settings };
             var existing = snapshot.Tasks.ToDictionary(t => t.Number);
@@ -178,7 +238,7 @@ namespace time_schedule
             }
             var excluded = new HashSet<long>();
             if (import)
-                foreach (var row in all.Where(r => !r.Checked))
+                foreach (var row in all.Where(r => !r.Checked).Concat(removed ?? Enumerable.Empty<TaskTableRow>()))
                 {
                     long id;
                     if (long.TryParse(row.Input[0], out id) && id > 0) excluded.Add(id);
@@ -192,14 +252,16 @@ namespace time_schedule
                 try
                 {
                     var row = change.Row;
+                    if (import) ValidateImportDraft(row, settings);
+                    if (row.HasSourceError(TaskField.Number)) continue;
                     long number = import ? Number(row.Input[0], true) : row.Original.Number;
                     if (number != 0)
                     {
                         if (requested.ContainsKey(number))
                         {
                             duplicated.Add(number);
-                            requested[number].Row.Error = "Номер повторяется в пакете: " + number;
-                            throw new InvalidDataException("Номер повторяется в пакете: " + number);
+                            requested[number].Row.Problem(TaskField.Number, "Повтор номера " + number);
+                            throw new InvalidDataException("Повтор номера " + number);
                         }
                         requested.Add(number, change);
                     }
@@ -218,13 +280,13 @@ namespace time_schedule
                     else if (!import) throw new TaskConflictException("Задача удалена. Обновите список.");
                 }
                 catch (Exception ex) when (ex is InvalidDataException || ex is TaskConflictException)
-                { change.Row.Error = ex.Message; }
+                { change.Row.Problem(TaskField.Number, ex.Message); }
             }
             long next = existing.Keys.DefaultIfEmpty(0).Max();
-            foreach (var change in plan.Changes.Where(c => c.Number == 0 && c.Row.Error.Length == 0))
+            foreach (var change in plan.Changes.Where(c => c.Number == 0 && (import ? !c.Row.ErrorFields.Contains(TaskField.Number) : c.Row.Error.Length == 0)))
             {
                 if (next < 0 || next >= BatchTaskCreation.MaxEditorNumber)
-                { change.Row.Error = "Нет свободного номера."; continue; }
+                { change.Row.Problem(TaskField.Number, "Нет свободного номера"); continue; }
                 change.Number = ++next;
                 change.Row.Display[0] = next.ToString();
             }
@@ -232,6 +294,133 @@ namespace time_schedule
                 PrepareChange(change, import, requested, excluded, duplicated, existing, people, plan, defaultColor);
             ValidateGraph(plan, snapshot);
             return plan;
+        }
+
+        /// <summary>Проверяет все строки импорта, но сохраняет план и итоговые значения отмеченных строк.</summary>
+        /// <param name="file">Физическое хранилище.</param>
+        /// <param name="rows">Все строки Excel, независимо от флажков и фильтров.</param>
+        /// <param name="snapshot">Согласованный снимок задач.</param>
+        /// <param name="people">Согласованный справочник.</param>
+        /// <param name="settings">Календарь и дерево проекта.</param>
+        /// <param name="defaultColor">Штатный цвет задачи.</param>
+        /// <param name="removed">Удалённые строки, не участвующие в проверке, только в разрешении ссылок.</param>
+        internal static TaskTablePlan PrepareImportPreview(string file, IList<TaskTableRow> rows,
+            ListTasks snapshot, ListPersons people, BatchSettings settings, Color defaultColor,
+            IEnumerable<TaskTableRow> removed = null)
+        {
+            var plan = Prepare(file, rows, true, snapshot, people, settings, defaultColor, removed);
+            if (rows.All(r => r.Checked)) return plan;
+            var copies = rows.Select(r => r.CopyDraft()).ToArray();
+            foreach (var copy in copies) copy.Checked = true;
+            Prepare(file, copies, true, snapshot, people, settings, defaultColor, removed);
+            for (int i = 0; i < rows.Count; i++)
+                if (!rows[i].Checked)
+                {
+                    rows[i].CopyPreview(copies[i]);
+                    rows[i].Display[0] = rows[i].Input[0];
+                    rows[i].Display[6] = rows[i].Input[6];
+                    rows[i].Before[0] = rows[i].Initial[0];
+                    rows[i].Before[6] = rows[i].Initial[6];
+                    rows[i].Action = "Исключена";
+                }
+            return plan;
+        }
+
+        /// <summary>Готовит независимый точный пакет видимых строк, не изменяя фильтруемые значения основного предпросмотра.</summary>
+        /// <param name="file">Физическое хранилище.</param>
+        /// <param name="rows">Все строки; в импорте нужны также ключи исключённых задач.</param>
+        /// <param name="scope">Строки, доступные текущей операции.</param>
+        /// <param name="import">Импорт или запись изменений списка.</param>
+        /// <param name="snapshot">Согласованный снимок задач.</param>
+        /// <param name="people">Согласованный справочник.</param>
+        /// <param name="settings">Календарь и дерево проекта.</param>
+        /// <param name="defaultColor">Штатный цвет задачи.</param>
+        /// <param name="removed">Удалённые из предпросмотра строки, ключи для отвязки при импорте.</param>
+        internal static TaskTablePlan PrepareScoped(string file, IEnumerable<TaskTableRow> rows, ISet<TaskTableRow> scope,
+            bool import, ListTasks snapshot, ListPersons people, BatchSettings settings, Color defaultColor,
+            IEnumerable<TaskTableRow> removed = null)
+        {
+            var copies = rows.Where(r => import || scope.Contains(r)).Select(r =>
+            {
+                var copy = r.CopyDraft();
+                if (import) copy.Checked = r.Checked && scope.Contains(r);
+                return copy;
+            }).ToArray();
+            return Prepare(file, copies, import, snapshot, people, settings, defaultColor, removed);
+        }
+
+        /// <summary>Проверяет исходный формат и полноту черновика, не препятствуя открытию и редактированию.</summary>
+        /// <param name="row">Строка, уже сброшенная к исходному вводу.</param>
+        /// <param name="settings">Рабочий календарь выбранного хранилища.</param>
+        private static void ValidateImportDraft(TaskTableRow row, BatchSettings settings)
+        {
+            if (row.ExcelErrors != null)
+                foreach (var error in row.ExcelErrors.OrderBy(e => e.Key))
+                    if (row.HasSourceError((TaskField)error.Key)) row.Problem((TaskField)error.Key, error.Value);
+            foreach (var field in new[] { TaskField.Name, TaskField.Person })
+                if (!row.HasSourceError(field) && string.IsNullOrWhiteSpace(row.Input[(int)field]))
+                    row.Problem(field, "Не заполнено");
+            PrepareDates(row, settings);
+        }
+
+        /// <summary>Вычисляет ровно одно недостающее календарное поле из двух корректных, не исправляя противоречивый ввод.</summary>
+        /// <param name="row">Исходный ввод и независимый предпросмотр.</param>
+        /// <param name="settings">Рабочий календарь.</param>
+        private static void PrepareDates(TaskTableRow row, BatchSettings settings)
+        {
+            var fields = new[] { TaskField.Start, TaskField.Finish, TaskField.Days };
+            var missing = fields.Where(f => !row.HasSourceError(f) && string.IsNullOrWhiteSpace(row.Input[(int)f])).ToArray();
+            bool broken = fields.Any(row.HasSourceError);
+            DateTime start = default(DateTime), finish = default(DateTime);
+            long days = 0;
+            foreach (var field in fields.Where(f => !missing.Contains(f) && !row.HasSourceError(f)))
+            {
+                try
+                {
+                    if (field == TaskField.Start) start = Date(row.Input[(int)field]);
+                    else if (field == TaskField.Finish) finish = Date(row.Input[(int)field]);
+                    else days = Number(row.Input[(int)field]);
+                }
+                catch (InvalidDataException)
+                {
+                    row.Problem(field, field == TaskField.Days ? "Нужно целое число > 0" : "Неверная дата");
+                    broken = true;
+                }
+            }
+            if (missing.Length > 0 && (broken || missing.Length > 1))
+            {
+                row.Problem(missing[0], "Недостаточно данных", missing.Skip(1).ToArray());
+                return;
+            }
+            if (broken) return;
+            if (missing.Length == 1)
+            {
+                var field = missing[0];
+                try
+                {
+                    if (field == TaskField.Start)
+                        row.Display[(int)field] = TaskTableDates.StartForDays(TaskTableRow.DateText(finish), days.ToString(), settings);
+                    else if (field == TaskField.Finish)
+                        row.Display[(int)field] = FinishForDays(TaskTableRow.DateText(start), days.ToString(), settings);
+                    else
+                    {
+                        if (start > finish) { row.Problem(TaskField.Finish, "Раньше начала", TaskField.Start); return; }
+                        days = BatchTaskCreation.CountWorkingDays(start, finish, settings.Holidays);
+                        if (days == 0) { row.Problem(TaskField.Days, "Нет рабочих дней", TaskField.Start, TaskField.Finish); return; }
+                        row.Display[(int)field] = days.ToString(CultureInfo.InvariantCulture);
+                    }
+                    row.CalculatedFields.Add(field);
+                }
+                catch (InvalidDataException)
+                {
+                    row.Problem(field, "Расчёт вне диапазона дат", fields.Where(f => f != field).ToArray());
+                }
+                return;
+            }
+            if (start > finish) { row.Problem(TaskField.Finish, "Раньше начала", TaskField.Start); return; }
+            long actual = BatchTaskCreation.CountWorkingDays(start, finish, settings.Holidays);
+            if (actual == 0 || actual != days)
+                row.Problem(TaskField.Days, actual == 0 ? "Нет рабочих дней" : "Ожидается " + actual, TaskField.Start, TaskField.Finish);
         }
 
         /// <summary>Валидирует поля, разрешает временные связи и формирует отображение прежнего и нового значения.</summary>
@@ -249,12 +438,15 @@ namespace time_schedule
             ListPersons people, TaskTablePlan plan, Color defaultColor)
         {
             var row = change.Row; var v = row.Input; var old = change.Existing;
+            TaskField field = TaskField.Name;
             try
             {
-                string name = Text(v[1], "наименование"), person = Text(v[5], "исполнитель");
+                string name = Text(v[1], "наименование");
+                field = TaskField.Person;
+                string person = Text(v[5], "исполнитель");
                 var matches = people.Persons.Where(p => string.Equals(p.PersonFamaly?.Trim(), person,
                     StringComparison.OrdinalIgnoreCase)).ToList();
-                if (matches.Count > 1) throw new InvalidDataException("Неоднозначный исполнитель: " + person);
+                if (matches.Count > 1) throw new InvalidDataException((import ? "Неоднозначный: " : "Неоднозначный исполнитель: ") + person);
                 change.ExistingPerson = matches.Count == 1;
                 if (change.ExistingPerson) person = matches[0].PersonFamaly;
                 else
@@ -263,30 +455,38 @@ namespace time_schedule
                     if (canonical != null) person = canonical;
                     else plan.NewPersons.Add(person);
                 }
-                DateTime start = Date(v[2]), finish = Date(v[3]);
-                if (start > finish) throw new InvalidDataException("Начало позже окончания.");
-                long days = BatchTaskCreation.CountWorkingDays(start, finish, plan.Settings.Holidays);
-                if (days == 0 || (!string.IsNullOrWhiteSpace(v[4]) && Number(v[4]) != days))
-                    throw new InvalidDataException("Проверьте число рабочих дней (" + days + ").");
-                long previous = Number(v[6], true);
+                field = TaskField.Start;
+                DateTime start = Date(import ? row.Display[2] : v[2]);
+                field = TaskField.Finish;
+                DateTime finish = Date(import ? row.Display[3] : v[3]);
+                if (start > finish) { row.Problem(field, "Раньше начала", TaskField.Start); return; }
+                field = TaskField.Days;
+                long days = import ? Number(row.Display[4]) : BatchTaskCreation.CountWorkingDays(start, finish, plan.Settings.Holidays);
+                if (!import && (days == 0 || (!string.IsNullOrWhiteSpace(v[4]) && Number(v[4]) != days)))
+                { row.Problem(field, "Проверьте число рабочих дней (" + days + ")", TaskField.Start, TaskField.Finish); return; }
+                field = TaskField.Previous;
+                bool keepPrevious = import && v[6] == null;
+                long previous = keepPrevious ? (old?.TaskNumberAfter ?? 0) : Number(v[6], true);
                 if (previous != 0)
                 {
-                    if (import)
+                    if (import && !keepPrevious)
                     {
                         TaskTableChange target;
-                        if (duplicated.Contains(previous)) throw new InvalidDataException("Неоднозначный номер в поле «Начать после №»: " + previous);
+                        if (duplicated.Contains(previous)) throw new InvalidDataException("Неоднозначный № " + previous);
                         if (requested.TryGetValue(previous, out target) && target.Number != 0)
                             previous = target.Number;
                         else if (excluded.Contains(previous)) previous = 0;
-                        else throw new InvalidDataException("Задача для поля «Начать после №» отсутствует в пакете: " + previous);
+                        else throw new InvalidDataException("Нет в пакете: № " + previous);
                     }
                     else if (!existing.ContainsKey(previous))
-                        throw new InvalidDataException("Задача для поля «Начать после №» отсутствует в базе: " + previous);
+                        throw new InvalidDataException((import ? "Нет в базе: № " : "Задача для поля «Начать после №» отсутствует в базе: ") + previous);
                 }
-                if (previous == change.Number) throw new InvalidDataException("Ссылка задачи на саму себя.");
+                if (previous == change.Number) throw new InvalidDataException(import ? "Ссылка на себя" : "Ссылка задачи на саму себя.");
+                field = TaskField.Project;
                 string project = v[7] ?? (old == null ? "" : TaskProjectPaths.Format(old.GetTreeProjects()));
                 var tree = old != null && project == TaskProjectPaths.Format(old.GetTreeProjects())
                     ? old.GetTreeProjects() : TaskProjectPaths.Build(plan.Settings.Tree, project);
+                field = TaskField.Color;
                 Color color = old == null ? defaultColor : old.Color;
                 if (!string.IsNullOrWhiteSpace(v[8]) && (old == null || v[8] != TaskTableRow.ColorText(old.Color)))
                 {
@@ -296,6 +496,7 @@ namespace time_schedule
                         throw new InvalidDataException("Цвет должен быть в формате #RRGGBB.");
                     color = Color.FromArgb(unchecked((int)0xff000000) | rgb);
                 }
+                field = TaskField.Status;
                 TaskStatus status = old == null ? TaskStatus.New : old.Status;
                 if (!string.IsNullOrWhiteSpace(v[9]))
                 {
@@ -304,6 +505,7 @@ namespace time_schedule
                         throw new InvalidDataException("Недопустимый статус.");
                     status = (TaskStatus)rus;
                 }
+                field = TaskField.Priority;
                 long priority = string.IsNullOrWhiteSpace(v[10]) ? (old == null ? 1 : old.Priority) : Number(v[10], true);
                 var desired = new Task(status, name, person, change.Number, previous, start, finish,
                     (finish - start).Days + 1, days, color, priority);
@@ -315,7 +517,7 @@ namespace time_schedule
                 row.Action = old == null ? "Создание" : change.Changed ? "Изменение" : "Без изменений";
             }
             catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException)
-            { row.Error = ex.Message; }
+            { row.Problem(field, ex.Message); }
         }
 
         /// <summary>Отклоняет пустой текст и исходный маркер ошибки Excel.</summary>
@@ -345,7 +547,10 @@ namespace time_schedule
                 Task other;
                 if (!graph.TryGetValue(task.TaskNumberAfter, out other) ||
                     task.DateStart < BatchTaskCreation.EarliestSuccessor(other.DateFinish, plan.Settings.Holidays))
-                    (own ?? predecessor).Row.Error = "Нарушена дата зависимости задачи № " + task.Number + ".";
+                {
+                    if (own != null) own.Row.Problem(TaskField.Previous, "Нарушена дата связи № " + task.Number, TaskField.Start);
+                    else predecessor.Row.Problem(TaskField.Finish, "Нарушена дата связи № " + task.Number);
+                }
             }
             var done = new HashSet<long>();
             foreach (var c in changed.Values)
@@ -355,7 +560,7 @@ namespace time_schedule
                 Task node;
                 while (id != 0 && !done.Contains(id) && graph.TryGetValue(id, out node))
                 {
-                    if (!visited.Add(id)) { c.Row.Error = "Циклическая зависимость."; break; }
+                    if (!visited.Add(id)) { c.Row.Problem(TaskField.Previous, "Циклическая связь"); break; }
                     id = node.TaskNumberAfter;
                 }
                 if (c.Row.Error.Length == 0) done.UnionWith(visited);

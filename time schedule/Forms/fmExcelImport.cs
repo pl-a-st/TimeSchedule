@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
 using System.Linq;
@@ -16,6 +17,10 @@ namespace time_schedule
         private ExcelImportSheet sheet;
         /// <summary>Имя читаемой книги.</summary>
         private string fileName;
+        /// <summary>Текущая раскладка; имя листа может быть временно переопределено для выбранной книги.</summary>
+        private ExcelMapping mapping;
+        /// <summary>Имена рабочих листов, доступны даже если раскладка пока не выбрана.</summary>
+        private string[] sheetNames = Array.Empty<string>();
         /// <summary>Согласованный снимок задач и исполнителей для предпросмотра.</summary>
         private ListTasks snapshot;
         /// <summary>Справочник того же снимка.</summary>
@@ -24,6 +29,10 @@ namespace time_schedule
         private BatchSettings settings;
         /// <summary>Проверенный план текущего черновика.</summary>
         private TaskTablePlan plan;
+        /// <summary>Проверка всех строк с учётом флажков, независимо от фильтров.</summary>
+        private TaskTablePlan previewPlan;
+        /// <summary>Удалённые строки текущего листа: ключи для корректной отвязки, не часть таблицы или пакета записи.</summary>
+        private readonly List<TaskTableRow> removedRows = new List<TaskTableRow>();
         /// <summary>Кооперативная отмена чтения.</summary>
         private CancellationTokenSource cancellation;
         /// <summary>Закрытие отложено до освобождения Excel.</summary>
@@ -45,6 +54,7 @@ namespace time_schedule
             InitializeComponent();
             table.Configure(true, true);
             table.Edited += Edited;
+            table.FiltersApplied += (s, e) => UpdateScope();
             table.EditRequested += ApplyEdit;
             table.SpecialEdit += (field, rows) => EditSpecialFor(rows, field);
         }
@@ -54,6 +64,9 @@ namespace time_schedule
         {
             taskFile = Path.GetFullPath(file); taskColor = color;
             lblFile.Text = "Хранилище: " + Path.GetDirectoryName(taskFile);
+            var store = ExcelMappingStore.Load();
+            mapping = store.Last(false); ReloadMappings(store);
+            if (store.Warning != null) lblStatus.Text = store.Warning;
         }
 
         /// <summary>Выбирает книгу; прежний неподтверждённый пакет заменяется только явно.</summary>
@@ -66,19 +79,43 @@ namespace time_schedule
                 if (dialog.ShowDialog(this) != DialogResult.OK || Maintenance.ShutdownRequested) return;
                 fileName = dialog.FileName;
             }
-            await LoadSheet(0);
+            await LoadSheet(0, true);
         }
 
         /// <summary>Читает лист и согласованный снимок модели вне UI-потока.</summary>
-        private async System.Threading.Tasks.Task LoadSheet(int index)
+        /// <param name="index">Индекс стандартного листа; для профиля выбирается имя.</param>
+        /// <param name="newFile">Перечитать метаданные новой книги.</param>
+        private async System.Threading.Tasks.Task LoadSheet(int index, bool newFile = false)
         {
             if (cancellation != null || attempted || Maintenance.ShutdownRequested) return;
             BeginWork("Чтение Excel…");
-            sheet = null; table.SetItems(Array.Empty<TaskTableRow>());
+            sheet = null; snapshot = null; settings = null; removedRows.Clear(); table.SetItems(Array.Empty<TaskTableRow>());
+            if (newFile)
+            {
+                sheetNames = Array.Empty<string>(); populating = true;
+                try { cbSheet.Items.Clear(); } finally { populating = false; }
+            }
             try
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                sheet = await ExcelTaskImport.ReadAsync(fileName, index, cancellation.Token);
+                if (newFile) sheetNames = await System.Threading.Tasks.Task.Run(() => ExcelTaskImport.SheetNames(fileName));
+                cancellation.Token.ThrowIfCancellationRequested();
+                index = mapping.ResolveSheetIndex(sheetNames, index);
+                populating = true;
+                try
+                {
+                    cbSheet.Items.Clear(); cbSheet.Items.AddRange(sheetNames.Cast<object>().ToArray());
+                    cbSheet.SelectedIndex = index >= 0 && index < sheetNames.Length ? index : -1;
+                    lastSheetIndex = cbSheet.SelectedIndex;
+                }
+                finally { populating = false; }
+                lblFile.Text = Path.GetFileName(fileName) + " → " + Path.GetDirectoryName(taskFile);
+                if (cbSheet.SelectedIndex < 0)
+                {
+                    lblStatus.Text = "Выбранный рабочий лист отсутствует. Выберите другой лист.";
+                    return;
+                }
+                sheet = await ExcelTaskImport.ReadAsync(fileName, index, cancellation.Token, mapping);
                 if (closePending || Maintenance.ShutdownRequested) return;
                 watch.Restart();
                 await ReadSnapshot();
@@ -88,8 +125,10 @@ namespace time_schedule
                 populating = true;
                 try
                 {
-                    cbSheet.Items.Clear(); cbSheet.Items.AddRange(sheet.SheetNames.Cast<object>().ToArray());
-                    cbSheet.SelectedIndex = index;
+                    sheetNames = sheet.SheetNames.ToArray();
+                    cbSheet.Items.Clear(); cbSheet.Items.AddRange(sheetNames.Cast<object>().ToArray());
+                    cbSheet.SelectedIndex = mapping.ResolveSheetIndex(sheetNames, index);
+                    lastSheetIndex = cbSheet.SelectedIndex;
                 }
                 finally { populating = false; }
                 table.SetItems(sheet.Rows.Select(TaskTableRow.FromExcel));
@@ -128,15 +167,67 @@ namespace time_schedule
                     try { cbSheet.SelectedIndex = lastSheetIndex; } finally { populating = false; }
                     return;
                 }
+                mapping = mapping.Copy();
+                if (mapping.SheetNumber > 0) mapping.SheetNumber = cbSheet.SelectedIndex + 1;
+                else mapping.Sheet = cbSheet.Text;
                 await LoadSheet(cbSheet.SelectedIndex);
             }
+        }
+
+        /// <summary>Обновляет список персональных шаблонов, не меняя строки и фильтры таблицы.</summary>
+        private void ReloadMappings(ExcelMappingStore store)
+        {
+            populating = true;
+            try
+            {
+                cbMapping.Items.Clear(); cbMapping.Items.AddRange(store.Choices(false).Cast<object>().ToArray());
+                cbMapping.SelectedItem = cbMapping.Items.Cast<ExcelMapping>().FirstOrDefault(p => p.Id == mapping.Id);
+            }
+            finally { populating = false; }
+        }
+
+        /// <summary>Применяет другой профиль только после подтверждения замены отредактированного предпросмотра.</summary>
+        private async void MappingChanged(object sender, EventArgs e)
+        {
+            if (populating || cancellation != null || !(cbMapping.SelectedItem is ExcelMapping selected)) return;
+            if (mapping != null && !CanDiscard()) { ReloadMappings(ExcelMappingStore.Load()); return; }
+            mapping = selected.Copy();
+            if (fileName != null) await LoadSheet(Math.Max(0, cbSheet.SelectedIndex));
+        }
+
+        /// <summary>Открывает редактор без переустановки таблицы; перечитывает данные только при изменении раскладки.</summary>
+        private async void ConfigureMapping(object sender, EventArgs e)
+        {
+            if (cancellation != null || attempted || Maintenance.ShutdownRequested) return;
+            try
+            {
+                var current = ExcelMappingStore.Load().Choices(false).FirstOrDefault(p => p.Id == mapping.Id) ?? ExcelMapping.Standard(false);
+                if (!current.IsStandard && current.FirstRow == mapping.FirstRow &&
+                    current.Columns.Select(c => Tuple.Create(c.Field, c.Column)).SequenceEqual(mapping.Columns.Select(c => Tuple.Create(c.Field, c.Column))))
+                    { current.Sheet = mapping.Sheet; current.SheetNumber = mapping.SheetNumber; }
+                if (current.IsStandard) { current.Sheet = mapping.Sheet; current.SheetNumber = mapping.SheetNumber; }
+                using (var dialog = new fmExcelMapping(false, fileName, current, cbSheet.Text, sheetNames))
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK || Maintenance.ShutdownRequested) return;
+                    var selected = dialog.Selected;
+                    int index = selected.ResolveSheetIndex(sheetNames, cbSheet.SelectedIndex);
+                    bool changed = mapping.Id != selected.Id || mapping.FirstRow != selected.FirstRow ||
+                        !mapping.Columns.Select(c => Tuple.Create(c.Field, c.Column)).SequenceEqual(
+                            selected.Columns.Select(c => Tuple.Create(c.Field, c.Column))) ||
+                        index != cbSheet.SelectedIndex;
+                    if (changed && !CanDiscard()) { ReloadMappings(ExcelMappingStore.Load()); return; }
+                    mapping = selected.Copy(); ReloadMappings(ExcelMappingStore.Load());
+                    if (changed && fileName != null) await LoadSheet(index >= 0 ? index : 0);
+                }
+            }
+            catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); }
         }
 
         /// <summary>Последний прочитанный лист для отката отменённого выбора.</summary>
         private int lastSheetIndex;
 
         /// <summary>Запрашивает подтверждение замены редактировавшегося черновика.</summary>
-        private bool CanDiscard() => !table.Items.Any(r => r.Dirty || !r.Checked) ||
+        private bool CanDiscard() => (removedRows.Count == 0 && !table.Items.Any(r => r.Dirty || !r.Checked)) ||
             ThemedMessageBox.Show(this, "Отменить неподтверждённые изменения предпросмотра?",
                 "Импорт", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
                 MessageBoxDefaultButton.Button2) == DialogResult.Yes;
@@ -157,7 +248,8 @@ namespace time_schedule
             if (settings == null || attempted || cancellation != null || Maintenance.ShutdownRequested) return;
             try
             {
-                TaskTableDates.Edit(table.Items, rows, field, value, mode, true, snapshot, settings);
+                TaskTableDates.Edit(table.Items, rows, field, value, mode, true, snapshot, settings,
+                    new HashSet<TaskTableRow>(table.VisibleItems));
                 QueuePreview();
             }
             catch (Exception ex) when (IsRecoverable(ex))
@@ -167,7 +259,7 @@ namespace time_schedule
         /// <summary>Снимает разрешение на публикацию до завершения проверки нового ввода.</summary>
         private void QueuePreview()
         {
-            plan = null; btnConfirm.Enabled = false;
+            plan = previewPlan = null; btnConfirm.Enabled = false;
             if (previewPending || !IsHandleCreated) return;
             previewPending = true;
             BeginInvoke(new Action(() =>
@@ -180,28 +272,71 @@ namespace time_schedule
         /// <summary>Пересчитывает исходные номера, изменения, связи и ошибки по черновику.</summary>
         private void Recheck()
         {
-            if (snapshot == null || settings == null) return;
+            if (sheet == null || snapshot == null || settings == null || cancellation != null && closePending) return;
             try
             {
                 lastSheetIndex = cbSheet.SelectedIndex;
-                plan = TaskTableBatch.Prepare(taskFile, table.Items, true, snapshot, people, settings, taskColor);
-                lblPersons.Text = "Новые исполнители (" + plan.NewPersons.Count + "): " + string.Join(", ", plan.NewPersons);
-                lblStatus.Text = plan.Valid
-                    ? "Создание: " + plan.Changes.Count(c => c.Existing == null) + "; изменение: " +
-                        plan.Changes.Count(c => c.Existing != null && c.Changed) + "; без изменений: " +
-                        plan.Changes.Count(c => !c.Changed) + ". Проверьте и подтвердите."
-                    : "Исправьте ошибки или исключите строки. Скрытые фильтром включённые строки участвуют.";
+                previewPlan = TaskTableBatch.PrepareImportPreview(taskFile, table.Items, snapshot, people, settings, taskColor, removedRows);
                 table.RefreshItems();
-                btnConfirm.Enabled = plan.Valid && !attempted;
             }
             catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); }
         }
 
-        /// <summary>Выбирает проект или цвет для выделенных мышью строк.</summary>
+        /// <summary>Пересчитывает разрешение записи строго по отмеченным видимым строкам, не меняя их отображение.</summary>
+        private void UpdateScope()
+        {
+            btnRemove.Enabled = cancellation == null && !attempted && sheet != null && snapshot != null &&
+                !table.IsClosing && table.CheckedVisibleItems.Any();
+            if (previewPlan == null || snapshot == null || settings == null || attempted || table.IsClosing) return;
+            try
+            {
+                var visible = new HashSet<TaskTableRow>(table.VisibleItems);
+                int hidden = table.CheckedItems.Count(r => !visible.Contains(r));
+                plan = hidden == 0 ? previewPlan : TaskTableBatch.PrepareScoped(taskFile, table.Items, visible,
+                    true, snapshot, people, settings, taskColor, removedRows);
+                lblPersons.Text = "Новые исполнители (" + plan.NewPersons.Count + "): " + string.Join(", ", plan.NewPersons);
+                lblStatus.Text = plan.Changes.Count == 0 ? "Отметьте видимые задачи для импорта." :
+                    plan.Valid ? "Создание: " + plan.Changes.Count(c => c.Existing == null) + "; изменение: " +
+                        plan.Changes.Count(c => c.Existing != null && c.Changed) + "; без изменений: " +
+                        plan.Changes.Count(c => !c.Changed) + ". Проверьте и подтвердите." :
+                    "Исправьте ошибки включённых видимых строк или исключите их.";
+                if (hidden > 0)
+                {
+                    if (!plan.Valid && plan.Changes.Count > 0)
+                    {
+                        string error = plan.Changes.Select(c => c.Row.Error).FirstOrDefault(e => e.Length > 0);
+                        if (error != null) lblStatus.Text = error + ".";
+                    }
+                    lblStatus.Text += " Скрытые выбранные строки не участвуют: " + hidden + ".";
+                }
+                btnConfirm.Enabled = cancellation == null && plan.Valid;
+            }
+            catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); }
+        }
+
+        /// <summary>Предупреждает об изменении состава и показывает номера и связи точного пакета, если они изменились из-за фильтра.</summary>
+        /// <param name="confirmed">Точный пакет, который будет опубликован после согласия.</param>
+        private string ConfirmationText(TaskTablePlan confirmed)
+        {
+            int hidden = table.Items.Count - table.VisibleItems.Count();
+            if (hidden == 0) return table.HasActiveFilters
+                ? "Фильтр или поиск активен. Все строки видны. Импортируются только отмеченные задачи.\n" + lblStatus.Text
+                : lblStatus.Text;
+            var text = "Часть задач не видна из-за фильтра или поиска (" + hidden + ").\n" +
+                "Добавлены или изменены будут только выбранные видимые задачи (" + confirmed.Changes.Count + ").\n" + lblStatus.Text;
+            var displayed = table.Items.ToDictionary(r => r.SourceRow);
+            var changes = confirmed.Changes.Where(c => c.Row.Display[0] != displayed[c.Row.SourceRow].Display[0] ||
+                c.Row.Display[6] != displayed[c.Row.SourceRow].Display[6]).Select(c => "Строка " + c.Row.SourceRow +
+                ": № " + c.Row.Display[0] + ", начать после № " + c.Row.Display[6]).ToArray();
+            if (changes.Length > 0) text += "\nНомера и связи для текущего состава:\n" + string.Join("\n", changes);
+            return text;
+        }
+
+        /// <summary>Выбирает проект или цвет только для отмеченных видимых строк.</summary>
         private void EditSpecial(int field)
         {
-            var rows = table.CheckedItems.ToArray();
-            if (rows.Length == 0 && table.Current != null) rows = new[] { table.Current };
+            var rows = table.CheckedVisibleItems.ToArray();
+            if (rows.Length == 0) { ThemedMessageBox.Show(this, "Отметьте видимые задачи флажками."); return; }
             EditSpecialFor(rows, field);
         }
 
@@ -254,6 +389,28 @@ namespace time_schedule
         /// <summary>Назначает цвет группе выделенных строк.</summary>
         private void ChooseColor(object sender, EventArgs e) => EditSpecial((int)TaskField.Color);
 
+        /// <summary>Исключает из отображаемого черновика только отмеченные видимые строки, не удаляя задачи из базы или Excel.</summary>
+        private void RemovePreview(object sender, EventArgs e)
+        {
+            if (sheet == null || snapshot == null || settings == null || cancellation != null ||
+                attempted || table.IsClosing || Maintenance.ShutdownRequested) return;
+            table.FinishEdit();
+            var rows = new HashSet<TaskTableRow>(table.CheckedVisibleItems);
+            if (rows.Count == 0) return;
+            string message = "Удалить из предпросмотра выбранные видимые строки (" + rows.Count +
+                ")?\nИсходная книга Excel и база задач не изменятся. Зависимости от удалённых строк будут исключены из пакета.";
+            if (ThemedMessageBox.Show(this, message, "Удаление из предпросмотра", MessageBoxButtons.YesNo,
+                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes || Maintenance.ShutdownRequested) return;
+            try
+            {
+                plan = previewPlan = null; btnConfirm.Enabled = false;
+                table.RemoveItems(rows);
+                removedRows.AddRange(rows);
+                Recheck();
+            }
+            catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); }
+        }
+
         /// <summary>Перечитывает актуальное хранилище, сохраняя редактируемый ввод.</summary>
         private async void RefreshPreview(object sender, EventArgs e)
         {
@@ -272,31 +429,38 @@ namespace time_schedule
             if (plan == null || !plan.Valid || attempted || Program.UserType != UserType.Admin || Maintenance.ShutdownRequested) return;
             if (!string.Equals(Path.GetFullPath(Dals.TakeMainPathFile(Constants.TASKS_BIN)), taskFile, StringComparison.OrdinalIgnoreCase))
             { ShowError(new InvalidOperationException("Хранилище изменилось. Откройте импорт заново.")); return; }
-            if (ThemedMessageBox.Show(this, lblStatus.Text, "Подтвердить импорт", MessageBoxButtons.YesNo,
+            var confirmed = plan;
+            if (ThemedMessageBox.Show(this, ConfirmationText(confirmed), "Подтвердить импорт", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (Maintenance.ShutdownRequested) return;
             attempted = true; SetControls();
-            BatchTaskResult result = TaskTableBatch.Commit(plan);
+            System.Diagnostics.Trace.WriteLine("TimeSchedule import confirmed: rows=" + confirmed.Changes.Count +
+                "; total=" + table.Items.Count + "; visible=" + table.VisibleItems.Count());
+            BatchTaskResult result = TaskTableBatch.Commit(confirmed);
             NeedsRefresh = result.Status != BatchPublicationStatus.NotPublished;
             if (result.Error != null) BatchImportDiagnostics.Write("Импорт: " + result.Status + "; " + taskFile +
-                "; номера: " + string.Join(", ", plan.Changes.Select(c => c.Row.SourceRow + " → " + c.Number)), result.Error);
+                "; номера: " + string.Join(", ", confirmed.Changes.Select(c => c.Row.SourceRow + " → " + c.Number)), result.Error);
             if (result.Error == null && result.Status == BatchPublicationStatus.Published)
             {
-                ThemedMessageBox.Show(this, "Создано задач: " + plan.Changes.Count(c => c.Existing == null) +
-                    ". Изменено: " + plan.Changes.Count(c => c.Existing != null && c.Changed) +
+                ThemedMessageBox.Show(this, "Создано задач: " + confirmed.Changes.Count(c => c.Existing == null) +
+                    ". Изменено: " + confirmed.Changes.Count(c => c.Existing != null && c.Changed) +
                     ". Новых исполнителей: " + result.NewPersons.Count + ".", "Импорт завершён",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
+                try { ExcelMappingStore.Remember(mapping); }
+                catch (Exception ex) when (ExcelMappingStore.IsSettingsError(ex))
+                { BatchImportDiagnostics.Write("Импорт: запоминание шаблона", ex); ThemedMessageBox.Show(this, "Импорт завершён. Не удалось запомнить шаблон: " + ex.Message); }
                 DialogResult = DialogResult.OK; Close();
             }
             else if (result.Status == BatchPublicationStatus.NotPublished)
             {
-                attempted = false; plan = null; snapshot = null;
+                attempted = false; plan = previewPlan = null; snapshot = null;
                 lblStatus.Text = "Изменения не опубликованы. Обновите проверку: " + result.Error?.Message;
                 SetControls();
             }
             else
             {
                 lblStatus.Text = "Результат требует проверки. НЕ повторяйте импорт. " + result.Error?.Message +
-                    "\nНомера для сверки: " + string.Join(", ", plan.Changes.Select(c => c.Number));
+                    "\nНомера для сверки: " + string.Join(", ", confirmed.Changes.Select(c => c.Number));
                 ThemedMessageBox.Show(this, lblStatus.Text, "Проверка публикации", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
         }
@@ -304,7 +468,7 @@ namespace time_schedule
         /// <summary>Блокирует редактирование до окончания фоновой операции.</summary>
         private void BeginWork(string title)
         {
-            plan = null; cancellation = new CancellationTokenSource(); lblStatus.Text = title; SetControls();
+            plan = previewPlan = null; cancellation = new CancellationTokenSource(); lblStatus.Text = title; SetControls();
         }
 
         /// <summary>Освобождает отмену и при необходимости завершает закрытие.</summary>
@@ -319,14 +483,17 @@ namespace time_schedule
         private void SetControls()
         {
             bool ready = cancellation == null && !attempted;
-            btnFile.Enabled = ready; cbSheet.Enabled = table.Enabled = btnProject.Enabled = btnColor.Enabled = btnRefresh.Enabled = ready && sheet != null;
+            btnFile.Enabled = cbMapping.Enabled = btnMapping.Enabled = ready;
+            cbSheet.Enabled = ready && sheetNames.Length > 0;
+            table.Enabled = btnProject.Enabled = btnColor.Enabled = btnRefresh.Enabled = ready && sheet != null;
             btnConfirm.Enabled = ready && plan != null && plan.Valid;
+            btnRemove.Enabled = ready && sheet != null && snapshot != null && table.CheckedVisibleItems.Any();
         }
 
         /// <summary>Показывает и журналирует штатную ошибку подготовки.</summary>
         private void ShowError(Exception ex)
         {
-            plan = null; btnConfirm.Enabled = false; lblStatus.Text = ex.Message;
+            plan = previewPlan = null; btnConfirm.Enabled = false; lblStatus.Text = ex.Message;
             BatchImportDiagnostics.Write("Подготовка Excel: " + fileName, ex);
             if (!closePending && !Maintenance.ShutdownRequested)
                 ThemedMessageBox.Show(this, ex.Message, "Ошибка импорта", MessageBoxButtons.OK, MessageBoxIcon.Error);

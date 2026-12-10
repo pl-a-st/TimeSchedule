@@ -252,6 +252,15 @@ namespace time_schedule
             return variants[family, tone];
         }
 
+        /// <summary>Цвет проверки из утверждённых красного и зелёного семейств палитры задач.</summary>
+        /// <param name="error">Красный для ошибки, зелёный для расчёта.</param>
+        /// <param name="selected">Более насыщенный оттенок при выделении.</param>
+        internal static Color TableValidationColor(bool error, bool selected) =>
+            TaskPaletteDisplayColor(error ? 0 : 3, selected ? 3 : 1, ThemeManager.Current);
+
+        /// <summary>Контрастный текст на светлых оттенках проверки в обеих темах.</summary>
+        internal static Color TableValidationInk => ThemeManager.Current == ThemeKind.Dark ? darkTaskInk : lightTaskInk;
+
         /// <summary>Возвращает цвет календаря для текущей темы без изменения исходного RGB задачи.</summary>
         /// <param name="original">Исходный цвет задачи.</param>
         internal static Color TaskDisplayColor(Color original)

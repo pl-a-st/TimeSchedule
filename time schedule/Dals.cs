@@ -393,7 +393,10 @@ namespace time_schedule
         /// <param name="listTasks">Отмеченные задачи.</param>
         /// <param name="overwrite">Явное подтверждение замены результата.</param>
         internal static void ExelWriteListTasks(string pathFileToSave, ListTasks listTasks, bool overwrite) =>
-            ExcelTaskExport.Write(pathFileToSave, Path.Combine(ProjectFolderPath, "шаблон.xlsm"), listTasks, overwrite);
+            ExelWriteListTasks(pathFileToSave, listTasks, overwrite, null);
+        /// <summary>Публикует ранее проверенный план сопоставления в штатную книгу XLSM.</summary>
+        internal static void ExelWriteListTasks(string pathFileToSave, ListTasks listTasks, bool overwrite, ExcelExportPlan plan) =>
+            ExcelTaskExport.Write(pathFileToSave, Path.Combine(ProjectFolderPath, "шаблон.xlsm"), listTasks, overwrite, plan);
 
         /// <summary>Создаёт прежнюю подпапку проекта только после подтверждения родительского каталога.</summary>
         /// <param name="targetFolderName">Имя подпапки проекта.</param>

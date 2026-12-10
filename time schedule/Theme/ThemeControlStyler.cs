@@ -79,6 +79,11 @@ namespace time_schedule
         internal static void Apply(Control root, Font font, Control excluded = null)
         {
             if (root == null || root.IsDisposed || root is StyledTitleBar || root is StyledThemeSwitch) return;
+            if (IsGridOwned(root))
+            {
+                if (root is ScrollBar && ThemeBasicControls.IsPilot(root)) ThemeNativeChrome.Apply(root);
+                return;
+            }
             ThemePalette palette = ThemeManager.PaletteFor(root);
             if (font != null) root.Font = font;
             if (root == excluded) { themedSurfaces.Remove(root); return; }
@@ -307,6 +312,15 @@ namespace time_schedule
             control.ForeColor = control.Enabled ? palette.Text : palette.MutedText;
         }
 
+        /// <summary>Отличает служебные редакторы и панели DataGridView от самостоятельных полей формы.</summary>
+        internal static bool IsGridOwned(Control control)
+        {
+            if (control is IDataGridViewEditingControl) return true;
+            for (Control parent = control.Parent; parent != null; parent = parent.Parent)
+                if (parent is DataGridView) return true;
+            return false;
+        }
+
         /// <summary>
         /// Подключает общие рамки к штатным полям без изменения их типов, значений и событий.
         /// Сохраняет занимаемое полем место в любом поддерживаемом контейнере.
@@ -324,7 +338,7 @@ namespace time_schedule
         internal static void EnsureInputFrame(Control field)
         {
             if (field == null || field.IsDisposed || field.Parent == null ||
-                field.Parent is StyledInputFrame || field.Parent is NumericUpDown ||
+                field.Parent is StyledInputFrame || field.Parent is NumericUpDown || IsGridOwned(field) ||
                 field.FindForm() is Form1 || !ThemeBasicControls.IsPilot(field)) return;
             if (field is TextBoxBase || field is NumericUpDown || field is ComboBox)
             {
@@ -451,7 +465,7 @@ namespace time_schedule
         /// <summary>Собирает реальные поля, не обходя вновь добавленные декоративные контролы.</summary>
         private static void CollectSkinnableFields(Control root, List<Control> result)
         {
-            if (root is StyledDatePickerSkin || root is StyledNumericSpinner ||
+            if (root is DataGridView || IsGridOwned(root) || root is StyledDatePickerSkin || root is StyledNumericSpinner ||
                 root is StyledComboBoxSkin || root is StyledTitleBar) return;
             if (root is ComboBox || root is DateTimePicker)
                 result.Add(root);
@@ -490,7 +504,7 @@ namespace time_schedule
         /// <summary>Находит самостоятельные поля, не обходя их служебные дочерние элементы.</summary>
         private static void CollectInputFields(Control root, List<Control> fields)
         {
-            if (root is StyledTitleBar || root is StyledInputFrame || root is StyledDatePickerSkin ||
+            if (root is DataGridView || IsGridOwned(root) || root is StyledTitleBar || root is StyledInputFrame || root is StyledDatePickerSkin ||
                 root is StyledComboBoxSkin || root is StyledFieldAdornment || root is StyledTextScrollOverlay) return;
             if (root is DateTimePicker || root is ComboBox || root is NumericUpDown ||
                 root is TextBoxBase)

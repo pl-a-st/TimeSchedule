@@ -23,6 +23,10 @@ namespace time_schedule
         internal string[] Values;
         /// <summary>Ошибки входного формата, отдельно от проверки модели.</summary>
         internal readonly List<string> Errors = new List<string>();
+        /// <summary>Физические адреса по смысловым полям; null означает отсутствие назначения.</summary>
+        internal string[] Addresses;
+        /// <summary>Ошибки исходных ячеек по смысловому индексу.</summary>
+        internal readonly Dictionary<int, string> FieldErrors = new Dictionary<int, string>();
     }
 
     /// <summary>Содержимое листа, не удерживающее открытого пакета.</summary>
@@ -41,15 +45,23 @@ namespace time_schedule
         /// <param name="path">Путь книги только для чтения.</param>
         /// <param name="sheetIndex">Индекс рабочего листа, начиная с нуля.</param>
         /// <param name="token">Запрос отмены между строками.</param>
+        /// <param name="mapping">Сопоставление или null для стандартного режима.</param>
         internal static System.Threading.Tasks.Task<ExcelImportSheet> ReadAsync(string path, int sheetIndex,
-            CancellationToken token) => System.Threading.Tasks.Task.Run(() => Read(path, sheetIndex, token), token);
+            CancellationToken token, ExcelMapping mapping = null) =>
+            System.Threading.Tasks.Task.Run(() => Read(path, sheetIndex, token, mapping), token);
 
         /// <summary>Открывает пакет без выполнения макросов, обновления ссылок и пересчёта формул.</summary>
         /// <param name="path">Путь книги.</param>
         /// <param name="sheetIndex">Номер рабочего листа от нуля.</param>
         /// <param name="token">Запрос отмены.</param>
-        internal static ExcelImportSheet Read(string path, int sheetIndex, CancellationToken token)
+        /// <param name="mapping">Сопоставление или null для стандартного режима.</param>
+        /// <param name="sampleCount">Ноль для полной загрузки, иначе ограничение выборки.</param>
+        internal static ExcelImportSheet Read(string path, int sheetIndex, CancellationToken token,
+            ExcelMapping mapping = null, int sampleCount = 0)
         {
+            mapping = mapping ?? ExcelMapping.Standard(false);
+            mapping.Validate();
+            if (mapping.Export) throw new InvalidDataException("Выбран шаблон экспорта.");
             var watch = Stopwatch.StartNew();
             using (var source = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
@@ -62,6 +74,7 @@ namespace time_schedule
                     if (workbook?.Workbook?.Sheets == null) throw new InvalidDataException("В книге отсутствует описание листов.");
                     var sheets = workbook.Workbook.Sheets.Elements<Sheet>()
                         .Where(x => x.Id != null && workbook.GetPartById(x.Id.Value) is WorksheetPart).ToArray();
+                    sheetIndex = mapping.ResolveSheetIndex(sheets.Select(x => x.Name.Value).ToArray(), sheetIndex);
                     if (sheetIndex < 0 || sheetIndex >= sheets.Length)
                         throw new InvalidDataException("В книге нет выбранного рабочего листа.");
                     var result = new ExcelImportSheet();
@@ -70,22 +83,43 @@ namespace time_schedule
                     var strings = workbook.SharedStringTablePart?.SharedStringTable?.Elements<SharedStringItem>()
                         .Select(RichText).ToArray() ?? Array.Empty<string>();
                     bool date1904 = workbook.Workbook.WorkbookProperties?.Date1904?.Value == true;
-                    result.Rows = ReadRows(sheet, strings, date1904, token);
+                    result.Rows = ReadRows(sheet, strings, date1904, token, mapping, sampleCount);
                     Trace.WriteLine("TimeSchedule OpenXml read: rows=" + result.Rows.Count + "; ms=" + watch.ElapsedMilliseconds);
                     return result;
                 }
             }
         }
 
-        /// <summary>Потоково читает строки, не создавая DOM всего листа или прямоугольный массив пустых строк.</summary>
-        /// <param name="sheet">Часть выбранного листа.</param>
-        /// <param name="strings">Разрешённые общие строки.</param>
-        /// <param name="date1904">Система серийных дат.</param>
-        /// <param name="token">Запрос отмены.</param>
-        private static List<ExcelImportRow> ReadRows(WorksheetPart sheet, string[] strings, bool date1904, CancellationToken token)
+        /// <summary>Читает только имена рабочих листов, не загружая данные и не выполняя макросы.</summary>
+        internal static string[] SheetNames(string path)
+        {
+            using (var source = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                CheckWorkbookPackage(path, source); source.Position = 0;
+                using (var book = SpreadsheetDocument.Open(source, false))
+                {
+                    var workbook = book.WorkbookPart;
+                    if (workbook?.Workbook?.Sheets == null) throw new InvalidDataException("В книге отсутствуют листы.");
+                    return workbook.Workbook.Sheets.Elements<Sheet>()
+                        .Where(x => x.Id != null && workbook.GetPartById(x.Id.Value) is WorksheetPart)
+                        .Select(x => x.Name.Value).ToArray();
+                }
+            }
+        }
+
+        /// <summary>Потоково читает назначенные ячейки; выборка ограничивает число непустых строк.</summary>
+        /// <param name="sheet">Рабочий лист.</param>
+        /// <param name="strings">Общие строки книги.</param>
+        /// <param name="date1904">Система дат.</param>
+        /// <param name="token">Кооперативная отмена.</param>
+        /// <param name="mapping">Смысловые назначения полей.</param>
+        /// <param name="sampleCount">Ноль для полной загрузки, иначе предел выборки.</param>
+        private static List<ExcelImportRow> ReadRows(WorksheetPart sheet, string[] strings, bool date1904,
+            CancellationToken token, ExcelMapping mapping, int sampleCount)
         {
             var result = new List<ExcelImportRow>();
-            bool hasProject = false;
+            var columns = mapping.Columns.ToDictionary(c => c.Column, c => (int)c.Field);
+            if (mapping.IsStandard) columns.Remove(7);
             int rowNumber = 0;
             using (var reader = OpenXmlReader.Create(sheet))
                 while (reader.Read())
@@ -94,18 +128,33 @@ namespace time_schedule
                     if (!reader.IsStartElement || reader.ElementType != typeof(Row)) continue;
                     var row = (Row)reader.LoadCurrentElement();
                     rowNumber = row.RowIndex == null ? rowNumber + 1 : checked((int)row.RowIndex.Value);
-                    var values = new object[rowNumber == 1 || hasProject ? 8 : 7];
+                    if (mapping.IsStandard && rowNumber == 1)
+                    {
+                        int headerColumn = -1;
+                        foreach (var header in row.Elements<Cell>())
+                        {
+                            headerColumn = header.CellReference == null ? headerColumn + 1 : ColumnIndex(header.CellReference.Value);
+                            if (headerColumn == 7 && string.Equals(Display(CellValue(header, strings)).Trim(), "Проект",
+                                StringComparison.OrdinalIgnoreCase)) columns[7] = 7;
+                        }
+                        continue;
+                    }
+                    if (rowNumber < mapping.FirstRow) continue;
+                    var values = new object[8]; var addresses = new string[8];
+                    foreach (var pair in columns) addresses[pair.Value] = ExcelMapping.Address(pair.Key, rowNumber);
                     int column = -1;
                     foreach (var cell in row.Elements<Cell>())
                     {
                         column = cell.CellReference == null ? column + 1 : ColumnIndex(cell.CellReference.Value);
-                        if (column >= 0 && column < values.Length) values[column] = CellValue(cell, strings);
+                        if (columns.TryGetValue(column, out int field)) values[field] = CellValue(cell, strings);
                     }
-                    if (rowNumber == 1)
-                    { hasProject = string.Equals(Display(values[7]).Trim(), "Проект", StringComparison.OrdinalIgnoreCase); continue; }
                     if (values.All(IsBlank)) continue;
-                    if (rowNumber > 100001) throw new InvalidDataException("Лист содержит данные ниже 100001-й строки. Разделите книгу на меньшие пакеты.");
-                    result.Add(ParseCells(values, rowNumber, date1904));
+                    if (rowNumber > ExcelMapping.MaxRow || (mapping.IsStandard && rowNumber > 100001) ||
+                        result.Count >= 100000)
+                        throw new InvalidDataException("Лист содержит слишком много данных. Разделите книгу на меньшие пакеты.");
+                    var parsed = ParseCells(values, rowNumber, date1904, addresses);
+                    result.Add(parsed);
+                    if (sampleCount > 0 && result.Count >= sampleCount) break;
                 }
             return result;
         }
@@ -125,13 +174,13 @@ namespace time_schedule
 
         /// <summary>Извлекает обычный и форматированный текст, без фонетических аннотаций.</summary>
         /// <param name="element">Общая или встроенная строка.</param>
-        private static string RichText(OpenXmlCompositeElement element) =>
+        internal static string RichText(OpenXmlCompositeElement element) =>
             string.Concat(element.ChildElements.Select(c => c is Text t ? t.Text : c is Run r ? r.Text?.Text : ""));
 
         /// <summary>Сохраняет тип ячейки, различая ошибку, строку, число, логическое значение и кэш формулы.</summary>
         /// <param name="cell">Ячейка из строки листа.</param>
         /// <param name="strings">Таблица общих строк.</param>
-        private static object CellValue(Cell cell, string[] strings)
+        internal static object CellValue(Cell cell, string[] strings)
         {
             if (cell.DataType != null && cell.DataType.Value == CellValues.InlineString)
                 return cell.InlineString == null ? "" : RichText(cell.InlineString);
@@ -200,11 +249,26 @@ namespace time_schedule
         /// <param name="cells">Значения A–G или A–H.</param>
         /// <param name="number">Номер строки книги.</param>
         /// <param name="date1904">Система серийных дат.</param>
-        private static ExcelImportRow ParseCells(object[] cells, int number, bool date1904)
+        /// <param name="addresses">Физические адреса; отсутствующее поле имеет null.</param>
+        private static ExcelImportRow ParseCells(object[] cells, int number, bool date1904, string[] addresses = null)
         {
             var row = new ExcelImportRow { Row = number, Values = cells.Select(Display).ToArray(),
                 Spec = new BatchTaskSpec { Id = -number, Source = "Строка " + number } };
+            row.Addresses = addresses ?? Enumerable.Range(0, 8)
+                .Select(i => i < cells.Length ? ExcelMapping.Address(i, number) : null).ToArray();
             ParseRow(row, cells, date1904);
+            for (int i = 0; i < row.Values.Length; i++)
+                if (row.Addresses[i] == null) row.Values[i] = null;
+            if (cells.Length > 7 && IsError(cells[7])) row.Errors.Add("H: ошибка значения проекта.");
+            for (int i = 0; i < row.Errors.Count; i++)
+            {
+                string error = row.Errors[i];
+                int field = error[0] - 'A';
+                string address = row.Addresses[field];
+                if (address == null) continue;
+                row.Errors[i] = address + error.Substring(1);
+                row.FieldErrors[field] = error.Substring(2).Trim();
+            }
             return row;
         }
 
@@ -218,22 +282,22 @@ namespace time_schedule
             long n;
             if (!IsBlank(c[0]))
             {
-                if (TryNumber(c[0], false, out n)) s.Id = n;
-                else row.Errors.Add("A: нужен положительный целый номер.");
+                if (TryNumber(c[0], true, out n)) { if (n > 0) s.Id = n; }
+                else row.Errors.Add("A: нужен целый номер ≥ 0.");
             }
-            s.Name = TextCell(c[1], "B: название", row);
-            if (!TryDate(c[2], date1904, out s.Start)) row.Errors.Add("C: неверная или пустая дата начала.");
-            if (!TryDate(c[3], date1904, out s.Finish)) row.Errors.Add("D: неверная или пустая дата окончания.");
+            s.Name = TextCell(c[1], "B", row);
+            if (!IsBlank(c[2]) && !TryDate(c[2], date1904, out s.Start)) row.Errors.Add("C: неверная дата.");
+            if (!IsBlank(c[3]) && !TryDate(c[3], date1904, out s.Finish)) row.Errors.Add("D: неверная дата.");
             if (!IsBlank(c[4]))
             {
                 if (TryNumber(c[4], false, out n)) s.WorkingDays = n;
-                else row.Errors.Add("E: нужны целые положительные рабочие дни.");
+                else row.Errors.Add("E: нужно целое число > 0.");
             }
-            s.Person = TextCell(c[5], "F: исполнитель", row);
+            s.Person = TextCell(c[5], "F", row);
             if (!IsBlank(c[6]))
             {
                 if (TryNumber(c[6], true, out n)) s.PredecessorId = n;
-                else row.Errors.Add("G: нужен целый неотрицательный номер предшественника.");
+                else row.Errors.Add("G: нужен целый номер ≥ 0.");
             }
         }
 
@@ -245,15 +309,16 @@ namespace time_schedule
         private static bool IsError(object value) => value is ErrorWrapper || (value is int && (int)value < 0);
 
         /// <summary>Представляет исходное значение, включая ошибку ячейки.</summary>
-        private static string Display(object value) => IsBlank(value) ? "" :
+        internal static string Display(object value) => IsBlank(value) ? "" :
             IsError(value) ? "#ОШИБКА Excel" : Convert.ToString(value, CultureInfo.CurrentCulture);
 
         /// <summary>Читает текст без принятия ошибки Excel в качестве имени.</summary>
         private static string TextCell(object value, string field, ExcelImportRow row)
         {
-            if (IsBlank(value) || IsError(value) || !(value is string))
+            if (IsBlank(value)) return "";
+            if (IsError(value) || !(value is string))
             {
-                row.Errors.Add(field + " — требуется непустой текст.");
+                row.Errors.Add(field + ": требуется текст.");
                 return "";
             }
             return ((string)value).Trim();

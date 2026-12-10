@@ -68,7 +68,7 @@ namespace time_schedule
         internal TaskCellEditor(string title, TaskField field, string initial, string display, string[] persons, int count)
         {
             Text = "Редактирование: " + title; StartPosition = FormStartPosition.CenterParent;
-            ClientSize = new Size(540, field == TaskField.Name || field == TaskField.Start || field == TaskField.Finish ? 235 : 150);
+            ClientSize = new Size(540, field == TaskField.Name || field == TaskField.Start || field == TaskField.Finish || field == TaskField.Days ? 235 : 150);
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10),
                 Size = new Size(ClientSize.Width, ClientSize.Height - 43) };
@@ -105,7 +105,7 @@ namespace time_schedule
                 DateTime date;
                 var picker = new StyledDateTimePicker { Location = new Point(12, 42), Width = 180,
                     Format = DateTimePickerFormat.Custom, CustomFormat = "dd.MM.yyyy",
-                    Value = TaskColumnCriterion.TryDate(initial, out date) ? date : DateTime.Today };
+                    Value = TaskColumnCriterion.TryDate(initial, out date) || TaskColumnCriterion.TryDate(display, out date) ? date : DateTime.Today };
                 body.Controls.Add(picker);
                 using (var appearance = new ThemeControlAppearance()) appearance.SetDatePickerVisualHeight(picker, 25);
                 var keepDays = new RadioButton { Text = "Оставить число рабочих дней (изменить " +
@@ -117,6 +117,21 @@ namespace time_schedule
                 body.Controls.Add(new Label { Text = "Зависимые задачи пересчитываются с сохранением длительности.",
                     Location = new Point(12, 143), AutoSize = true });
                 return () => TaskTableRow.DateText(picker.Value);
+            }
+            else if (field == TaskField.Days)
+            {
+                var manual = new RadioButton { Text = "Ввести рабочие дни", Location = new Point(12, 42), AutoSize = true, Checked = true };
+                var editor = new TextBox { Text = initial, Location = new Point(32, 70), Width = 180 };
+                var calculate = new RadioButton { Text = "Рассчитать по датам начала и окончания",
+                    Location = new Point(12, 110), AutoSize = true };
+                body.Controls.AddRange(new Control[] { manual, editor, calculate });
+                calculate.CheckedChanged += (s, e) =>
+                {
+                    editor.Enabled = !calculate.Checked;
+                    DateMode = calculate.Checked ? TaskDateMode.CalculateDays : TaskDateMode.KeepDays;
+                };
+                Shown += (s, e) => { editor.Focus(); editor.SelectAll(); };
+                return () => calculate.Checked ? "" : editor.Text;
             }
             else if (field == TaskField.Person)
             {

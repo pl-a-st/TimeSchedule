@@ -248,7 +248,7 @@ namespace time_schedule
         private void ObserveThemeContainers(Control root)
         {
             if (root == null || root.IsDisposed || root is StyledTitleBar ||
-                root is StyledInputFrame) return;
+                root is StyledInputFrame || root is DataGridView || ThemeControlStyler.IsGridOwned(root)) return;
             bool container = root is Form || root is Panel || root is GroupBox ||
                 root is TabControl || root is TabPage || root is UserControl ||
                 root.Controls.Count > 0;
@@ -286,7 +286,8 @@ namespace time_schedule
                 added is StyledListScrollBar || added is StyledListBoxOutline ||
                 added is StyledNumericSpinner || added is StyledTreeViewOverlay ||
                 added is StyledPanelScrollBar || added is StyledPanelScrollCorner ||
-                added is StyledTextScrollOverlay || added is StyledTitleBar) return;
+                added is StyledTextScrollOverlay || added is StyledTitleBar ||
+                ThemeControlStyler.IsGridOwned(added)) return;
             if (IsHandleCreated)
             {
                 BeginInvoke(new MethodInvoker(() => ApplyUnifiedAddedControlTheme(added)));
@@ -316,7 +317,7 @@ namespace time_schedule
         private void ApplyAddedControlTheme(Control added)
         {
             if (added.IsDisposed || IsDisposed || Disposing || applyingAddedControlTheme ||
-                !ReferenceEquals(added.FindForm(), this)) return;
+                !ReferenceEquals(added.FindForm(), this) || ThemeControlStyler.IsGridOwned(added)) return;
             applyingAddedControlTheme = true;
             try
             {

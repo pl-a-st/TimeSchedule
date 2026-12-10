@@ -239,8 +239,12 @@ namespace time_schedule
                 {
                     if (source is TabControl tabs) DrawTabChrome(graphics, window, size, tabs);
                     else if (source is Panel panel) DrawPanelChrome(graphics, window, size, panel);
-                    else if (source is DataGridView grid && grid.BorderStyle != BorderStyle.None && size.Width > 3 && size.Height > 3)
-                        DrawGridFrame(graphics, size, grid);
+                    else if (source is DataGridView grid)
+                    {
+                        if (grid.BorderStyle != BorderStyle.None && size.Width > 3 && size.Height > 3)
+                            DrawGridFrame(graphics, size, grid);
+                        DrawGridScrollCorner(graphics, window, grid);
+                    }
                 }
             }
             catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException || ex is Win32Exception)
@@ -439,6 +443,29 @@ namespace time_schedule
             using (var pen = new Pen(border)) graphics.DrawRectangle(pen, bounds);
             if (grid.BorderStyle == BorderStyle.Fixed3D && size.Width > 4 && size.Height > 4)
                 using (var pen = new Pen(source.BackColor)) graphics.DrawRectangle(pen, Rectangle.Inflate(bounds, -1, -1));
+        }
+
+        /// <summary>Закрашивает клиентский угол DataGridView, который штатно рисуется отдельно от двух дочерних полос.</summary>
+        /// <param name="graphics">Контекст полного окна после штатной отрисовки, с исключением дочерних HWND.</param>
+        /// <param name="window">Экранные границы HWND таблицы.</param>
+        /// <param name="grid">Таблица с фактически видимыми дочерними полосами.</param>
+        private void DrawGridScrollCorner(Graphics graphics, NativeRect window, DataGridView grid)
+        {
+            HScrollBar horizontal = null;
+            VScrollBar vertical = null;
+            foreach (Control child in grid.Controls)
+            {
+                if (!child.Visible) continue;
+                if (child is HScrollBar h) horizontal = h;
+                else if (child is VScrollBar v) vertical = v;
+            }
+            if (horizontal == null || vertical == null) return;
+            var corner = new Rectangle(vertical.Left, horizontal.Top, vertical.Width, horizontal.Height);
+            if (corner.IsEmpty || !grid.ClientRectangle.Contains(corner) ||
+                corner.IntersectsWith(horizontal.Bounds) || corner.IntersectsWith(vertical.Bounds)) return;
+            Point origin = grid.PointToScreen(Point.Empty);
+            corner.Offset(origin.X - window.Left, origin.Y - window.Top);
+            using (var brush = new SolidBrush(grid.BackColor)) graphics.FillRectangle(brush, corner);
         }
 
         /// <summary>Оформляет свободную полосу заголовков и рамку вкладок, не перекрывая страницы и системные стрелки.</summary>
