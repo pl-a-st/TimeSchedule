@@ -44,7 +44,11 @@ namespace time_schedule
             control.EnabledChanged += AppearanceChanged;
             control.GotFocus += AppearanceChanged;
             control.LostFocus += AppearanceChanged;
-            if (control is DataGridView grid) grid.CellPainting += GridCellPainting;
+            if (control is DataGridView grid)
+            {
+                grid.CellPainting += GridCellPainting;
+                grid.EditingControlShowing += GridEditingControlShowing;
+            }
             else if (control is TreeView tree) tree.DrawNode += TreeDrawNode;
             else if (control is ListView view)
             {
@@ -61,7 +65,11 @@ namespace time_schedule
             control.EnabledChanged -= AppearanceChanged;
             control.GotFocus -= AppearanceChanged;
             control.LostFocus -= AppearanceChanged;
-            if (control is DataGridView grid) grid.CellPainting -= GridCellPainting;
+            if (control is DataGridView grid)
+            {
+                grid.CellPainting -= GridCellPainting;
+                grid.EditingControlShowing -= GridEditingControlShowing;
+            }
             else if (control is TreeView tree) tree.DrawNode -= TreeDrawNode;
             else if (control is ListView view)
             {
@@ -96,7 +104,78 @@ namespace time_schedule
             SetGridStyle(grid.AlternatingRowsDefaultCellStyle, palette.Window, grid.Enabled, palette);
             SetGridStyle(grid.ColumnHeadersDefaultCellStyle, palette.Button, grid.Enabled, palette);
             SetGridStyle(grid.RowHeadersDefaultCellStyle, palette.Button, grid.Enabled, palette);
+            RefreshGridEditorColors(grid);
         }
+        /// <summary>Согласует нативный редактор с наследуемым стилем ячейки при каждом входе в редактирование.</summary>
+        /// <param name="sender">Таблица, владеющая редактором.</param>
+        /// <param name="e">Редактор и фактический стиль ячейки.</param>
+        private static void GridEditingControlShowing(object sender, DataGridViewEditingControlShowingEventArgs e)
+        {
+            DataGridView grid = (DataGridView)sender;
+            if (!ThemeBasicControls.IsPilot(grid) || grid.IsDisposed || grid.Disposing) return;
+            if (e.Control is ComboBox combo)
+            {
+                combo.DropDown -= GridComboDropDown;
+                combo.DropDown += GridComboDropDown;
+                combo.Disposed -= GridComboDisposed;
+                combo.Disposed += GridComboDisposed;
+            }
+            ApplyGridEditorColors(grid, e.Control, e.CellStyle);
+        }
+
+        /// <summary>Обновляет только существующий редактор после смены темы или выбора окна.</summary>
+        /// <param name="grid">Таблица с текущими наследуемыми стилями.</param>
+        internal static void RefreshGridEditorColors(DataGridView grid)
+        {
+            if (grid.IsDisposed || grid.Disposing || !grid.IsCurrentCellInEditMode ||
+                grid.EditingControl == null || grid.CurrentCell == null) return;
+            ApplyGridEditorColors(grid, grid.EditingControl, grid.CurrentCell.InheritedStyle);
+        }
+
+        /// <summary>Сохраняет штатный редактор, его размеры, ввод и выделение; управляет лишь цветами.</summary>
+        /// <param name="grid">Владелец панели редактирования.</param>
+        /// <param name="editor">Нативный редактор текста или списка.</param>
+        /// <param name="style">Стиль редактируемой ячейки, включая её специальные цвета.</param>
+        private static void ApplyGridEditorColors(DataGridView grid, Control editor, DataGridViewCellStyle style)
+        {
+            if (editor.IsDisposed || editor.Disposing || !(editor is TextBoxBase || editor is ComboBox)) return;
+            ThemePalette palette = ThemeManager.PaletteFor(grid);
+            bool enabled = grid.Enabled && editor.Enabled;
+            Color background = !enabled ? palette.ButtonDisabled : style.BackColor;
+            Color foreground = !enabled ? palette.MutedText : style.ForeColor;
+            if (background.IsEmpty) background = palette.Surface;
+            if (foreground.IsEmpty) foreground = palette.Text;
+            if (background.A != 255) background = Color.FromArgb(255, background);
+            if (editor.BackColor != background) editor.BackColor = background;
+            if (editor.ForeColor != foreground) editor.ForeColor = foreground;
+            if (editor.Parent != null && ReferenceEquals(editor.Parent, grid.EditingPanel) &&
+                editor.Parent.BackColor != background) editor.Parent.BackColor = background;
+            if (editor is ComboBox combo)
+            {
+                if (combo is DataGridViewComboBoxEditingControl &&
+                    (combo.FlatStyle == FlatStyle.Flat || combo.FlatStyle == FlatStyle.Popup))
+                    ThemeNativeChrome.Apply(combo);
+                if (combo.IsHandleCreated && combo.DroppedDown)
+                    StyledComboPopupScrollBar.ApplyNativeTheme(combo);
+            }
+        }
+
+        /// <summary>Применяет существующую нативную тему списка, не подменяя встроенный ComboBox.</summary>
+        private static void GridComboDropDown(object sender, EventArgs e)
+        {
+            ComboBox combo = (ComboBox)sender;
+            if (!combo.IsDisposed && ThemeBasicControls.IsPilot(combo))
+                StyledComboPopupScrollBar.ApplyNativeTheme(combo);
+        }
+
+        /// <summary>Освобождает обработчики редактора при его уничтожении; повторное использование не удваивает подписки.</summary>
+        private static void GridComboDisposed(object sender, EventArgs e)
+        {
+            ComboBox combo = (ComboBox)sender;
+            combo.DropDown -= GridComboDropDown;
+            combo.Disposed -= GridComboDisposed;
+        }
+
         /// <summary>Меняет только визуальные цвета, сохраняя формат, отступы и выравнивание ячеек.</summary>
         /// <param name="style">Наследуемый стиль.</param>
         /// <param name="background">Фон обычного состояния.</param>
@@ -109,7 +188,7 @@ namespace time_schedule
             style.SelectionBackColor = enabled ? palette.ButtonHover : palette.ButtonDisabled;
             style.SelectionForeColor = enabled ? palette.Text : palette.MutedText;
         }
-        /// <summary>Заменяет только пиктограмму обычной ячейки флажка, сохраняя её проверку, редактирование и форматирование.</summary>
+        /// <summary>Оформляет флажки, стрелки раскрытия и рамку фокуса, сохраняя штатное редактирование ячеек.</summary>
         private static void GridCellPainting(object sender, DataGridViewCellPaintingEventArgs e)
         {
             DataGridView grid = (DataGridView)sender;
@@ -119,8 +198,7 @@ namespace time_schedule
                 PaintGridHeader(grid, e);
                 return;
             }
-            bool focus = (e.PaintParts & DataGridViewPaintParts.Focus) != 0 && grid.Focused &&
-                grid.CurrentCellAddress.X == e.ColumnIndex && grid.CurrentCellAddress.Y == e.RowIndex;
+            bool focus = HasGridFocusOutline(grid, e);
             CheckState state = CheckState.Unchecked;
             Rectangle glyph = Rectangle.Empty;
             if ((e.PaintParts & DataGridViewPaintParts.ContentForeground) != 0 &&
@@ -133,15 +211,95 @@ namespace time_schedule
                 if (glyph.Width < 4 || glyph.Height < 4) glyph = Rectangle.Empty;
                 else { glyph.Offset(e.CellBounds.Location); glyph.Width--; glyph.Height--; }
             }
-            if (!focus && glyph.IsEmpty) return;
+            Rectangle dropButton = GridComboButtonBounds(grid, e);
+            if (!focus && glyph.IsEmpty && dropButton.IsEmpty) return;
             DataGridViewPaintParts parts = e.PaintParts;
             if (focus) parts &= ~DataGridViewPaintParts.Focus;
             if (!glyph.IsEmpty) parts &= ~DataGridViewPaintParts.ContentForeground;
+            if (!dropButton.IsEmpty) parts &= ~DataGridViewPaintParts.ContentBackground;
             e.Paint(e.ClipBounds, parts);
             if (!glyph.IsEmpty) DrawCheck(e.Graphics, glyph, state, grid.Enabled, ThemeManager.PaletteFor(grid));
-            if (focus) ThemeBasicControls.DrawFocus(e.Graphics, Rectangle.Inflate(e.CellBounds, -2, -2), 0, ThemeManager.PaletteFor(grid).Focus);
+            if (!dropButton.IsEmpty) PaintGridComboButton(grid, e, dropButton);
+            if (focus) DrawGridFocusOutline(grid, e);
             e.Handled = true;
         }
+        /// <summary>Рисует тематическую кнопку вместо ContentBackground, не перекрывая текст и соседние ячейки.</summary>
+        /// <param name="grid">Источник палитры и направления раскладки.</param>
+        /// <param name="e">Состояние и область перерисовки ячейки.</param>
+        /// <param name="button">Штатная область кнопки.</param>
+        private static void PaintGridComboButton(DataGridView grid, DataGridViewCellPaintingEventArgs e, Rectangle button)
+        {
+            ThemePalette palette = ThemeManager.PaletteFor(grid);
+            var saved = e.Graphics.Save();
+            try
+            {
+                e.Graphics.SetClip(Rectangle.Intersect(e.CellBounds, e.ClipBounds),
+                    System.Drawing.Drawing2D.CombineMode.Intersect);
+                bool selected = (e.State & DataGridViewElementStates.Selected) != 0 &&
+                    (e.PaintParts & DataGridViewPaintParts.SelectionBackground) != 0;
+                ThemeVisuals.DrawGridDropDownButton(e.Graphics, button, grid.Enabled,
+                    selected ? e.CellStyle.SelectionBackColor : palette.Button, palette,
+                    grid.RightToLeft == RightToLeft.Yes);
+            }
+            finally { e.Graphics.Restore(saved); }
+        }
+
+        /// <summary>Определяет существующую область кнопки Flat/Popup по правилам WinForms, не меняя hit-test ячейки.</summary>
+        /// <param name="grid">Таблица с текущим состоянием редактирования.</param>
+        /// <param name="e">Границы, наследуемые отступы и запрошенные части рисования.</param>
+        /// <returns>Пустая область, если штатная кнопка не должна отображаться.</returns>
+        private static Rectangle GridComboButtonBounds(DataGridView grid, DataGridViewCellPaintingEventArgs e)
+        {
+            if ((e.PaintParts & DataGridViewPaintParts.ContentBackground) == 0 ||
+                !(grid.Rows.SharedRow(e.RowIndex).Cells[e.ColumnIndex] is DataGridViewComboBoxCell combo) ||
+                (combo.FlatStyle != FlatStyle.Flat && combo.FlatStyle != FlatStyle.Popup) ||
+                combo.DisplayStyle == DataGridViewComboBoxDisplayStyle.Nothing) return Rectangle.Empty;
+            bool current = grid.CurrentCellAddress.X == e.ColumnIndex && grid.CurrentCellAddress.Y == e.RowIndex;
+            if ((current && grid.EditingControl != null) || (combo.DisplayStyleForCurrentCellOnly && !current))
+                return Rectangle.Empty;
+
+            bool rtl = grid.RightToLeft == RightToLeft.Yes;
+            Padding padding = e.CellStyle.Padding;
+            DataGridViewAdvancedBorderStyle border = e.AdvancedBorderStyle;
+            Rectangle content = Rectangle.FromLTRB(
+                e.CellBounds.Left + GridBorderWidth(border.Left) + (rtl ? padding.Right : padding.Left),
+                e.CellBounds.Top + GridBorderWidth(border.Top) + padding.Top,
+                e.CellBounds.Right - GridBorderWidth(border.Right) - (rtl ? padding.Left : padding.Right),
+                e.CellBounds.Bottom - GridBorderWidth(border.Bottom) - padding.Bottom);
+            const int textMargin = 3, frame = 1, buttonHeightPadding = 4;
+            int width = Math.Min(SystemInformation.HorizontalScrollBarThumbWidth,
+                content.Width - 2 * textMargin - frame);
+            if (width <= 0 || content.Height <= 2 * frame) return Rectangle.Empty;
+            int height = Math.Min(content.Height - 2 * frame, TextRenderer.MeasureText(e.Graphics, " ",
+                e.CellStyle.Font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.Default).Height + buttonHeightPadding);
+            if (height <= 0) return Rectangle.Empty;
+            return new Rectangle(rtl ? content.Left + frame : content.Right - width - frame,
+                content.Top + frame, width, height);
+        }
+
+        /// <summary>Толщина отдельной стороны штатной рамки DataGridView в пикселях.</summary>
+        private static int GridBorderWidth(DataGridViewAdvancedCellBorderStyle border)
+        {
+            if (border == DataGridViewAdvancedCellBorderStyle.None ||
+                border == DataGridViewAdvancedCellBorderStyle.NotSet) return 0;
+            return border == DataGridViewAdvancedCellBorderStyle.InsetDouble ||
+                border == DataGridViewAdvancedCellBorderStyle.OutsetDouble ? 2 : 1;
+        }
+
+        /// <summary>Проверяет штатный запрос рамки фокуса для текущей ячейки.</summary>
+        /// <param name="grid">Исходная таблица.</param>
+        /// <param name="e">Параметры рисования ячейки.</param>
+        internal static bool HasGridFocusOutline(DataGridView grid, DataGridViewCellPaintingEventArgs e) =>
+            (e.PaintParts & DataGridViewPaintParts.Focus) != 0 && grid.Focused &&
+            grid.CurrentCellAddress.X == e.ColumnIndex && grid.CurrentCellAddress.Y == e.RowIndex;
+
+        /// <summary>Рисует одну общую рамку фокуса, в том числе для специализированных ячеек.</summary>
+        /// <param name="grid">Источник палитры.</param>
+        /// <param name="e">Границы рисования ячейки.</param>
+        internal static void DrawGridFocusOutline(DataGridView grid, DataGridViewCellPaintingEventArgs e) =>
+            ThemeBasicControls.DrawFocus(e.Graphics, Rectangle.Inflate(e.CellBounds, -2, -2), 0,
+                ThemeManager.PaletteFor(grid).Focus);
+
         /// <summary>Заменяет системный объёмный контур заголовка, сохраняя текст, сортировку и другие штатные пиктограммы.</summary>
         /// <param name="e">Параметры штатной отрисовки заголовка.</param>
         private static void PaintGridHeader(DataGridView grid, DataGridViewCellPaintingEventArgs e)

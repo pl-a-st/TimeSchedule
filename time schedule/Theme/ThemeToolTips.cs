@@ -29,10 +29,10 @@ namespace time_schedule
                     try
                     {
                         object value = field.GetValue(form);
-                        if (value is ToolTip tip) ApplyComponent(tip);
+                        if (value is ToolTip tip) ApplyComponent(tip, form);
                         else if (value is IContainer container)
                             foreach (IComponent component in container.Components)
-                                if (component is ToolTip containedTip) ApplyComponent(containedTip);
+                                if (component is ToolTip containedTip) ApplyComponent(containedTip, form);
                     }
                     catch (Exception ex) when (ex is MemberAccessException || ex is InvalidOperationException || ex is ArgumentException || ex is System.Security.SecurityException)
                     { System.Diagnostics.Trace.WriteLine("TS-04 tooltip discovery fallback: " + ex); }
@@ -41,18 +41,33 @@ namespace time_schedule
         }
 
         /// <summary>Устанавливает общую палитру; не перехватывает чужую владельческую отрисовку.</summary>
-        private static void ApplyComponent(ToolTip tip)
+        /// <param name="tip">Штатный компонент подсказки.</param>
+        /// <param name="source">Контрол или форма, которым принадлежит компонент.</param>
+        internal static void ApplyComponent(ToolTip tip, Control source)
         {
             bool attached = components.TryGetValue(tip, out _);
             if (tip.OwnerDraw && !attached) return;
-            ThemePalette palette = ThemeManager.Palette;
+            ThemePalette palette = ThemeManager.PaletteFor(source);
             tip.BackColor = palette.Surface;
             tip.ForeColor = palette.Text;
-            if (attached || tip.IsBalloon || tip.ToolTipIcon != ToolTipIcon.None || !string.IsNullOrEmpty(tip.ToolTipTitle)) return;
+            if (attached) return;
             components.Add(tip, new object());
-            tip.Draw += DrawTip;
+            tip.Popup += TipPopup;
             tip.Disposed += TipDisposed;
+            if (tip.IsBalloon || tip.ToolTipIcon != ToolTipIcon.None || !string.IsNullOrEmpty(tip.ToolTipTitle)) return;
+            tip.Draw += DrawTip;
             tip.OwnerDraw = true;
+        }
+
+        /// <summary>Получает палитру реального источника подсказки непосредственно перед показом.</summary>
+        /// <param name="sender">Компонент подсказки.</param>
+        /// <param name="e">Связанный контрол, в том числе вложенный в UserControl.</param>
+        private static void TipPopup(object sender, PopupEventArgs e)
+        {
+            var tip = (ToolTip)sender;
+            ThemePalette palette = ThemeManager.PaletteFor(e.AssociatedControl);
+            if (tip.BackColor != palette.Surface) tip.BackColor = palette.Surface;
+            if (tip.ForeColor != palette.Text) tip.ForeColor = palette.Text;
         }
 
         /// <summary>Рисует простую подсказку в штатных границах, сохраняя определённый WinForms размер окна.</summary>
@@ -81,6 +96,7 @@ namespace time_schedule
         {
             ToolTip tip = (ToolTip)sender;
             tip.Draw -= DrawTip;
+            tip.Popup -= TipPopup;
             tip.Disposed -= TipDisposed;
             components.Remove(tip);
         }

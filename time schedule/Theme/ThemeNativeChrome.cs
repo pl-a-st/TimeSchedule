@@ -52,11 +52,12 @@ namespace time_schedule
         }
 
         /// <summary>Подключает наблюдение только к реально используемой рамке или полосе.</summary>
-        /// <param name="control">Стандартный контейнер, вкладки или ScrollBar.</param>
+        /// <param name="control">Стандартный контейнер, вкладки, полоса или штатный ComboBox-редактор таблицы.</param>
         internal static void Apply(Control control)
         {
             if (!(control is ScrollBar) && !(control is TabControl) && !(control is ListBox) &&
                 !(control is TreeView) && !(control is ListView) && !(control is DataGridView) &&
+                !(control is DataGridViewComboBoxEditingControl) &&
                 (!(control is Panel panel) || panel.BorderStyle == BorderStyle.None && !panel.AutoScroll)) return;
             if (!attached.TryGetValue(control, out ThemeNativeChrome chrome))
             {
@@ -81,6 +82,11 @@ namespace time_schedule
             trackingTimer.Tick += TrackingTick;
             if (source is ScrollBar scroll) scroll.ValueChanged += SourceChanged;
             if (source is ScrollableControl container) container.Scroll += SourceScrolled;
+            if (source is DataGridViewComboBoxEditingControl combo)
+            {
+                combo.DropDown += SourceChanged;
+                combo.DropDownClosed += SourceChanged;
+            }
             if (source.IsHandleCreated) AssignHandle(source.Handle);
         }
 
@@ -121,6 +127,11 @@ namespace time_schedule
             cornerSurface.Dispose();
             if (source is ScrollBar scroll) scroll.ValueChanged -= SourceChanged;
             if (source is ScrollableControl container) container.Scroll -= SourceScrolled;
+            if (source is DataGridViewComboBoxEditingControl combo)
+            {
+                combo.DropDown -= SourceChanged;
+                combo.DropDownClosed -= SourceChanged;
+            }
             attached.Remove(source);
         }
 
@@ -138,6 +149,7 @@ namespace time_schedule
             if (!failed && !painting && source is CheckedListBox checkedList && ThemeBasicControls.IsPilot(source) &&
                 ThemeDataControls.TryDrawCheckedItem(checkedList, ref m)) return;
             bool beginTracking = !failed && !tracking && !painting && !source.IsDisposed && !source.Disposing &&
+                !(source is DataGridViewComboBoxEditingControl) &&
                 (source is ScrollBar && m.Msg == (int)ChromeMessage.LeftDown || m.Msg == (int)ChromeMessage.NcLeftDown) &&
                 ThemeBasicControls.IsPilot(source);
             if (beginTracking)
@@ -160,7 +172,8 @@ namespace time_schedule
                 case ChromeMessage.MouseMove:
                 case ChromeMessage.NcMouseMove:
                     if (source is ScrollBar || source is ListBox || source is TreeView || source is ListView ||
-                        source is Panel panel && panel.AutoScroll) Repaint();
+                        source is Panel panel && panel.AutoScroll ||
+                        source is DataGridViewComboBoxEditingControl combo && combo.FlatStyle == FlatStyle.Popup) Repaint();
                     break;
                 case ChromeMessage.Move:
                 case ChromeMessage.ShowWindow:
@@ -239,6 +252,7 @@ namespace time_schedule
                 {
                     if (source is TabControl tabs) DrawTabChrome(graphics, window, size, tabs);
                     else if (source is Panel panel) DrawPanelChrome(graphics, window, size, panel);
+                    else if (source is DataGridViewComboBoxEditingControl combo) DrawGridComboChrome(graphics, window, combo);
                     else if (source is DataGridView grid)
                     {
                         if (grid.BorderStyle != BorderStyle.None && size.Width > 3 && size.Height > 3)
@@ -264,6 +278,28 @@ namespace time_schedule
                 if (dc != IntPtr.Zero) ReleaseDC(hwnd, dc);
                 painting = false;
             }
+        }
+
+        /// <summary>Перерисовывает кнопку Flat/Popup после штатного WM_PAINT без замены HWND, панели или раскрытия.</summary>
+        /// <param name="graphics">Контекст окна редактора, исключающий дочерние HWND.</param>
+        /// <param name="window">Экранные границы HWND для перевода клиентских координат.</param>
+        /// <param name="combo">Штатный временный редактор DataGridView.</param>
+        /// <remarks>FlatComboAdapter WinForms резервирует системную ширину стрелки внутри однопиксельной рамки.</remarks>
+        private static void DrawGridComboChrome(Graphics graphics, NativeRect window, DataGridViewComboBoxEditingControl combo)
+        {
+            if (combo.DropDownStyle == ComboBoxStyle.Simple ||
+                (combo.FlatStyle != FlatStyle.Flat && combo.FlatStyle != FlatStyle.Popup)) return;
+            Rectangle client = combo.ClientRectangle;
+            int width = SystemInformation.HorizontalScrollBarArrowWidth;
+            if (width <= 0 || client.Width <= width + 2 || client.Height <= 2) return;
+            bool rtl = combo.RightToLeft == RightToLeft.Yes;
+            Rectangle button = new Rectangle(rtl ? client.Left + 1 : client.Right - width - 1,
+                client.Top + 1, width, client.Height - 2);
+            Point origin = combo.PointToScreen(Point.Empty);
+            button.Offset(origin.X - window.Left, origin.Y - window.Top);
+            ThemePalette palette = ThemeManager.PaletteFor(combo);
+            ThemeVisuals.DrawGridDropDownButton(graphics, button, combo.Enabled,
+                combo.DroppedDown ? palette.ButtonHover : palette.Button, palette, rtl);
         }
 
         /// <summary>Заменяет исключительно существующую неклиентскую рамку и системные полосы панели.</summary>

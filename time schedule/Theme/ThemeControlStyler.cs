@@ -187,7 +187,11 @@ namespace time_schedule
                 root is StyledComboBoxSkin || root is StyledFieldAdornment || root is StyledNumericSpinner;
             bool themed = themedSurfaces.TryGetValue(root, out _) || decorator || decoratorChild;
             if (themed && !(root is Form)) RefreshSurfaceColors(root, previous, current);
-            if (root is DataGridView grid && themed) RefreshGridColors(grid, previous, current);
+            if (root is DataGridView grid && themed)
+            {
+                RefreshGridColors(grid, previous, current);
+                ThemeDataControls.RefreshGridEditorColors(grid);
+            }
             if (root is MonthCalendar calendar && themed) ThemeIndicatorControls.RefreshWindowColors(calendar, current);
             if (root is ToolStrip strip && menus.Add(strip))
                 ThemeContainerControls.RefreshMenuColors(strip, current);
@@ -198,7 +202,11 @@ namespace time_schedule
                 root.Invalidate();
             if (!root.HasChildren) return;
             foreach (Control child in root.Controls)
-                RefreshWindowColors(child, previous, current, menus, decorator || decoratorChild || themed && (root is NumericUpDown || root is DataGridView));
+            {
+                if (root is DataGridView && !(child is ScrollBar)) continue;
+                RefreshWindowColors(child, previous, current, menus,
+                    decorator || decoratorChild || themed && (root is NumericUpDown || root is DataGridView));
+            }
         }
 
         /// <summary>Переносит только тематические токены свойств нативных поверхностей на новое состояние.</summary>

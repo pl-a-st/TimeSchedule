@@ -72,7 +72,7 @@ namespace time_schedule
             FormBorderStyle = FormBorderStyle.FixedDialog; MaximizeBox = false; MinimizeBox = false;
             var body = new Panel { Dock = DockStyle.Fill, Padding = new Padding(10),
                 Size = new Size(ClientSize.Width, ClientSize.Height - 43) };
-            var info = new Label { Text = count > 1 ? "Изменить отмеченные задачи (" + count + "), включая скрытые." : initial != display && field != TaskField.Name ? "Введено: " + initial + "   |   Подготовлено: " + display : title,
+            var info = new Label { Text = count > 1 ? "Изменить отмеченные видимые задачи (" + count + ")." : initial != display && field != TaskField.Name ? "Введено: " + initial + "   |   Подготовлено: " + display : title,
                 AutoEllipsis = true, Location = new Point(12, 8), Size = new Size(510, 30),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             body.Controls.Add(info);

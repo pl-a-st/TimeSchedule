@@ -192,6 +192,14 @@ namespace time_schedule
             UpdateHeaderHeight();
         }
 
+        /// <summary>Подключает общий оформитель подсказок вложенного контрола только в приложении.</summary>
+        /// <param name="e">Данные создания HWND.</param>
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            if (ThemeBasicControls.IsPilot(this)) ThemeToolTips.ApplyComponent(hints, this);
+        }
+
         /// <summary>Настраивает права, режим и доступность специальных столбцов.</summary>
         /// <param name="import">Режим включения строк в пакет; иначе выбор задач.</param>
         /// <param name="editable">Право редактирования полей.</param>
@@ -920,7 +928,8 @@ namespace time_schedule
         /// <summary>Рисует пиктограммы заголовков и старое значение зачёркнутым над новым с учётом цветов темы.</summary>
         private void PaintChange(object sender, DataGridViewCellPaintingEventArgs e)
         {
-            if (e.RowIndex == -1 && e.ColumnIndex >= 0 && !e.Handled &&
+            if (e.Handled) return;
+            if (e.RowIndex == -1 && e.ColumnIndex >= 0 &&
                 grid.Columns[e.ColumnIndex].SortMode != DataGridViewColumnSortMode.NotSortable)
             { PaintSortHeader(e); return; }
             if (e.RowIndex < 0 || e.ColumnIndex < 1 || e.ColumnIndex > Headers.Length) return;
@@ -933,7 +942,9 @@ namespace time_schedule
             bool calculated = row.SourceRow != 0 && row.CalculatedFields.Contains((TaskField)i);
             bool selected = (e.State & DataGridViewElementStates.Selected) != 0;
             if (!changed && !error && !calculated && value == Convert.ToString(e.FormattedValue) && i != (int)TaskField.Color) return;
+            bool focus = ThemeDataControls.HasGridFocusOutline(grid, e);
             var parts = e.PaintParts & ~DataGridViewPaintParts.ContentForeground;
+            if (focus) parts &= ~DataGridViewPaintParts.Focus;
             if (error || calculated)
             {
                 using (var brush = new SolidBrush(ThemeVisuals.TableValidationColor(error, selected)))
@@ -964,6 +975,7 @@ namespace time_schedule
                 }
             }
             TextRenderer.DrawText(e.Graphics, value, cellFont, rect, color, flags);
+            if (focus) ThemeDataControls.DrawGridFocusOutline(grid, e);
             e.Handled = true;
         }
     }

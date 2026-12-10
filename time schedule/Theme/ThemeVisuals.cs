@@ -86,6 +86,28 @@ namespace time_schedule
             finally { graphics.SmoothingMode = oldMode; }
         }
 
+        /// <summary>Оформляет кнопку раскрытия таблицы и её штатного ComboBox-редактора одним визуальным правилом.</summary>
+        /// <param name="graphics">Контекст рисования существующей кнопки.</param>
+        /// <param name="bounds">Зарезервированные штатным ComboBox границы.</param>
+        /// <param name="enabled">Доступность поля.</param>
+        /// <param name="background">Фон кнопки с учётом состояния ячейки.</param>
+        /// <param name="palette">Палитра окна-владельца.</param>
+        /// <param name="rtl">Кнопка находится слева от текста.</param>
+        internal static void DrawGridDropDownButton(Graphics graphics, Rectangle bounds, bool enabled,
+            Color background, ThemePalette palette, bool rtl)
+        {
+            if (bounds.Width <= 0 || bounds.Height <= 0) return;
+            using (var brush = new SolidBrush(enabled ? background : palette.ButtonDisabled))
+                graphics.FillRectangle(brush, bounds);
+            if (bounds.Height > 6)
+            {
+                int x = rtl ? bounds.Right - 1 : bounds.Left;
+                using (var pen = new Pen(palette.Grid))
+                    graphics.DrawLine(pen, x, bounds.Top + 2, x, bounds.Bottom - 3);
+            }
+            DrawDropDownArrow(graphics, bounds, enabled, palette);
+        }
+
         /// <summary>Рисует общую пиктограмму пошаговой прокрутки в штатной зоне нажатия.</summary>
         /// <param name="graphics">Контекст рисования.</param>
         /// <param name="bounds">Область штатной кнопки.</param>
