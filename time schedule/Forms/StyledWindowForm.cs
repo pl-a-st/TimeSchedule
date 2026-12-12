@@ -95,7 +95,7 @@ namespace time_schedule
         private void ApplyFrameColor()
         {
             ThemePalette palette = ThemeManager.PaletteFor(this);
-            Color background = ThemeWindowFrame.ShouldDraw(this) ? palette.Grid : palette.Window;
+            Color background = !allowResize && ThemeWindowFrame.ShouldDraw(this) ? palette.Grid : palette.Window;
             if (BackColor == background) return;
             bool previous = updatingFrame;
             updatingFrame = true;
@@ -105,8 +105,8 @@ namespace time_schedule
 
         /// <summary>Признак доступности изменения размеров для текущего типа окна.</summary>
         private bool allowResize = true;
-        /// <summary>Ширина области изменения размеров в физических пикселях.</summary>
-        private const int ResizeBorder = 7;
+        /// <summary>Ширина свободной области захвата рамки при масштабе 100%.</summary>
+        private const int ResizeBorder = 8;
         private const int WmNcHitTest = 0x0084;
         private const int WmNcCalcSize = 0x0083;
         private const int WmNcPaint = 0x0085;
@@ -381,7 +381,7 @@ namespace time_schedule
             updatingFrame = true;
             try
             {
-                int inset = ThemeWindowFrame.ShouldDraw(this) ? 1 : 0;
+                int inset = ThemeWindowFrame.ShouldDraw(this) ? (allowResize ? ResizeBorderWidth() : 1) : 0;
                 if (Padding.Left != inset || Padding.Top != inset ||
                     Padding.Right != inset || Padding.Bottom != inset)
                     Padding = new Padding(inset);
@@ -574,35 +574,37 @@ namespace time_schedule
             if (m.Msg == WmNcHitTest)
             {
                 base.WndProc(ref m);
-                if (m.Result != (IntPtr)HtClient && m.Result != IntPtr.Zero) return;
                 Point point = PointToClient(ScreenPoint(m.LParam));
-                int hit = GetHitTest(point);
-                if (hit != HtClient) m.Result = (IntPtr)hit;
+                int hit = GetResizeHitTest(point);
+                if (hit != HtClient) { m.Result = (IntPtr)hit; return; }
+                if (m.Result != (IntPtr)HtClient && m.Result != IntPtr.Zero) return;
+                if (titleBar.IsDragArea(titleBar.PointToClient(PointToScreen(point)))) m.Result = (IntPtr)HtCaption;
                 return;
             }
             base.WndProc(ref m);
         }
 
-        /// <summary>Определяет системную зону изменения размера или перетаскивания заголовка.</summary>
-        private int GetHitTest(Point point)
+        /// <summary>Единая ширина доступной мыши полосы и системного hit-test в текущем DPI.</summary>
+        private int ResizeBorderWidth() => Math.Max(ResizeBorder, (int)Math.Round(ResizeBorder * DeviceDpi / 96.0));
+
+        /// <summary>Определяет системную зону изменения размера только в обычном растягиваемом окне.</summary>
+        /// <param name="point">Положение указателя в клиентской области формы.</param>
+        private int GetResizeHitTest(Point point)
         {
-            if (allowResize && WindowState != FormWindowState.Maximized)
-            {
-                int border = Math.Max(ResizeBorder, (int)Math.Round(ResizeBorder * DeviceDpi / 96.0));
-                bool left = point.X >= 0 && point.X < border;
-                bool right = point.X < Width && point.X >= Width - border;
-                bool top = point.Y >= 0 && point.Y < border;
-                bool bottom = point.Y < Height && point.Y >= Height - border;
-                if (left && top) return HtTopLeft;
-                if (right && top) return HtTopRight;
-                if (left && bottom) return HtBottomLeft;
-                if (right && bottom) return HtBottomRight;
-                if (left) return HtLeft;
-                if (right) return HtRight;
-                if (top) return HtTop;
-                if (bottom) return HtBottom;
-            }
-            return titleBar.IsDragArea(titleBar.PointToClient(PointToScreen(point))) ? HtCaption : HtClient;
+            if (!allowResize || WindowState != FormWindowState.Normal || !ClientRectangle.Contains(point)) return HtClient;
+            int border = ResizeBorderWidth();
+            int corner = border * 2;
+            bool left = point.X < border, right = point.X >= ClientSize.Width - border;
+            bool top = point.Y < border, bottom = point.Y >= ClientSize.Height - border;
+            if ((left && point.Y < corner) || (top && point.X < corner)) return HtTopLeft;
+            if ((right && point.Y < corner) || (top && point.X >= ClientSize.Width - corner)) return HtTopRight;
+            if ((left && point.Y >= ClientSize.Height - corner) || (bottom && point.X < corner)) return HtBottomLeft;
+            if ((right && point.Y >= ClientSize.Height - corner) || (bottom && point.X >= ClientSize.Width - corner)) return HtBottomRight;
+            if (left) return HtLeft;
+            if (right) return HtRight;
+            if (top) return HtTop;
+            if (bottom) return HtBottom;
+            return HtClient;
         }
 
         /// <summary>Преобразует координаты сообщения Windows с поддержкой отрицательных координат мониторов.</summary>

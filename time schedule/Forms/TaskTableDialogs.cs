@@ -65,7 +65,10 @@ namespace time_schedule
         /// <param name="display">Подготовленное к сохранению значение.</param>
         /// <param name="persons">Справочник доступных исполнителей, включая новых из черновика.</param>
         /// <param name="count">Количество редактируемых задач.</param>
-        internal TaskCellEditor(string title, TaskField field, string initial, string display, string[] persons, int count)
+        /// <param name="addPerson">Необязательная явная команда пополнения справочника; возвращает сохранённое имя и актуальный список.</param>
+        /// <param name="explanation">Дополнительное многострочное пояснение значения.</param>
+        internal TaskCellEditor(string title, TaskField field, string initial, string display, string[] persons, int count,
+            Func<IWin32Window, string, Tuple<string, string[]>> addPerson = null, string explanation = null)
         {
             Text = "Редактирование: " + title; StartPosition = FormStartPosition.CenterParent;
             ClientSize = new Size(540, field == TaskField.Name || field == TaskField.Start || field == TaskField.Finish || field == TaskField.Days ? 235 : 150);
@@ -76,7 +79,13 @@ namespace time_schedule
                 AutoEllipsis = true, Location = new Point(12, 8), Size = new Size(510, 30),
                 Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right };
             body.Controls.Add(info);
-            Func<string> read = CreateEditor(body, field, initial, display, persons);
+            if (!string.IsNullOrEmpty(explanation))
+            {
+                ClientSize = new Size(ClientSize.Width, ClientSize.Height + 120);
+                body.Controls.Add(new Label { Text = explanation, Location = new Point(12, field == TaskField.Start || field == TaskField.Finish ? 174 : 78),
+                    Size = new Size(510, 120), TextAlign = ContentAlignment.TopLeft });
+            }
+            Func<string> read = CreateEditor(body, field, initial, display, persons, addPerson);
             var bottom = new Panel { Dock = DockStyle.Bottom, Height = 43, Padding = new Padding(6) };
             var cancel = new Button { Text = "Отмена", Dock = DockStyle.Right, Width = 110, DialogResult = DialogResult.Cancel };
             var ok = new Button { Text = "Применить", Dock = DockStyle.Right, Width = 130 };
@@ -98,7 +107,9 @@ namespace time_schedule
         /// <param name="initial">Исходное значение.</param>
         /// <param name="display">Результат предпросмотра.</param>
         /// <param name="persons">Доступные исполнители.</param>
-        private Func<string> CreateEditor(Panel body, TaskField field, string initial, string display, string[] persons)
+        /// <param name="addPerson">Явное добавление исполнителя в справочник, если разрешено вызывающим окном.</param>
+        private Func<string> CreateEditor(Panel body, TaskField field, string initial, string display, string[] persons,
+            Func<IWin32Window, string, Tuple<string, string[]>> addPerson)
         {
             if (field == TaskField.Start || field == TaskField.Finish)
             {
@@ -142,6 +153,19 @@ namespace time_schedule
                 combo.AutoCompleteSource = AutoCompleteSource.ListItems;
                 combo.Text = initial;
                 body.Controls.Add(combo);
+                if (addPerson != null)
+                {
+                    combo.Width = 338;
+                    var add = new Button { Text = "Добавить в базу…", Location = new Point(360, 39), Size = new Size(160, 28) };
+                    add.Click += (s, e) =>
+                    {
+                        var result = addPerson(this, combo.Text.Trim());
+                        if (result == null) return;
+                        combo.Items.Clear(); combo.Items.AddRange(result.Item2.Cast<object>().ToArray());
+                        combo.Text = result.Item1; combo.Focus();
+                    };
+                    body.Controls.Add(add);
+                }
                 Shown += (s, e) => { combo.Focus(); combo.SelectAll(); };
                 return () => string.IsNullOrWhiteSpace(combo.Text) ? null : combo.Text.Trim();
             }

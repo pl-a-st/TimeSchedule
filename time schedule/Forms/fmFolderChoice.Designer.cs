@@ -37,6 +37,8 @@ namespace time_schedule
             this.btnSelect = new Button();
             this.btnCancel = new Button();
             this.colFolder = new ColumnHeader();
+            this.lblName = new Label();
+            this.txtName = new TextBox();
             this.SuspendLayout();
             // lblAddress
             this.lblAddress.Name = "lblAddress";
@@ -143,6 +145,18 @@ namespace time_schedule
             this.lblStatus.Location = new Point(202, 403);
             this.lblStatus.Size = new Size(578, 16);
             this.lblStatus.TabIndex = 11;
+            this.lblName.Name = "lblName";
+            this.lblName.Text = "Название";
+            this.lblName.Location = new Point(12, 398);
+            this.lblName.Size = new Size(180, 25);
+            this.lblName.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            this.lblName.Visible = false;
+            this.txtName.Name = "txtName";
+            this.txtName.Location = new Point(202, 398);
+            this.txtName.Size = new Size(578, 23);
+            this.txtName.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+            this.txtName.Visible = false;
+            this.txtName.TextChanged += this.txtName_TextChanged;
             // lblSelected
             this.lblSelected.Name = "lblSelected";
             this.lblSelected.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
@@ -196,6 +210,8 @@ namespace time_schedule
             this.Controls.Add(this.lstPlaces);
             this.Controls.Add(this.lvFolders);
             this.Controls.Add(this.lblStatus);
+            this.Controls.Add(this.lblName);
+            this.Controls.Add(this.txtName);
             this.Controls.Add(this.lblSelected);
             this.Controls.Add(this.txtSelected);
             this.Controls.Add(this.btnSelect);
@@ -247,6 +263,10 @@ namespace time_schedule
         private Button btnCancel;
         /// <summary>Столбец имён подкаталогов.</summary>
         private ColumnHeader colFolder;
+        /// <summary>Подпись имени новой записи в режиме сохранения.</summary>
+        private Label lblName;
+        /// <summary>Имя новой записи при выборе её папки.</summary>
+        private TextBox txtName;
         #endregion
     }
 }

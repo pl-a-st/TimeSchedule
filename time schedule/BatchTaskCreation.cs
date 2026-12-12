@@ -35,6 +35,8 @@ namespace time_schedule
         internal long Priority = 1;
         /// <summary>Путь существующей ветки дерева по текстам узлов; пустой — без привязки.</summary>
         internal string[] ProjectPath = new string[0];
+        /// <summary>Необязательные штатные отметки нескольких проектов; null сохраняет прежний контракт одной ветки.</summary>
+        internal string ProjectPaths;
         /// <summary>Создаёт независимую копию для неизменяемого подготовленного пакета.</summary>
         internal BatchTaskSpec Copy()
         {
@@ -228,7 +230,16 @@ namespace time_schedule
                 if (s.WorkingDays.HasValue && s.WorkingDays.Value != row.Days)
                     row.Errors.Add("Длительность не совпадает с производственным календарём (" + row.Days + ").");
             }
-            try { row.Projects = SelectProject(settings.Tree, s.ProjectPath); }
+            try
+            {
+                if (s.ProjectPaths == null) row.Projects = SelectProject(settings.Tree, s.ProjectPath);
+                else
+                {
+                    if (TaskProjectPaths.Parse(s.ProjectPaths).Any(p => p.Length == 1 && p[0] == "Все"))
+                        throw new InvalidDataException("Выберите конкретную ветку проекта.");
+                    row.Projects = TaskProjectPaths.Build(settings.Tree, s.ProjectPaths);
+                }
+            }
             catch (InvalidDataException ex) { row.Errors.Add(ex.Message); }
         }
 

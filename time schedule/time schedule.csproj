@@ -327,6 +327,25 @@
     <Compile Include="Forms\fmHolidays.Designer.cs">
       <DependentUpon>fmHolidays.cs</DependentUpon>
     </Compile>
+    <Compile Include="Forms\TemplateTable.cs" />
+    <Compile Include="Forms\CalendarLinks.cs" />
+    <Compile Include="Forms\CalendarCanvas.cs" />
+    <Compile Include="Forms\TemplateCalendarForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Forms\TemplateCalendarForm.Designer.cs"><DependentUpon>TemplateCalendarForm.cs</DependentUpon></Compile>
+    <Compile Include="Forms\TemplateForms.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Forms\TemplateForms.Designer.cs"><DependentUpon>TemplateForms.cs</DependentUpon></Compile>
+    <Compile Include="Forms\TemplateEditorForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Forms\TemplateEditorForm.Designer.cs"><DependentUpon>TemplateEditorForm.cs</DependentUpon></Compile>
+    <Compile Include="Forms\TemplateProjectForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Forms\TemplateProjectForm.Designer.cs"><DependentUpon>TemplateProjectForm.cs</DependentUpon></Compile>
+    <Compile Include="Forms\TemplateRuleForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Forms\TemplateRuleForm.Designer.cs"><DependentUpon>TemplateRuleForm.cs</DependentUpon></Compile>
+    <Compile Include="Forms\TemplatePredecessorForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Forms\TemplatePredecessorForm.Designer.cs"><DependentUpon>TemplatePredecessorForm.cs</DependentUpon></Compile>
+    <Compile Include="Forms\TemplateSourceForm.cs"><SubType>Form</SubType></Compile>
+    <Compile Include="Forms\TemplateSourceForm.Designer.cs"><DependentUpon>TemplateSourceForm.cs</DependentUpon></Compile>
+    <Compile Include="ProjectTemplates.cs" />
+    <Compile Include="TemplateSmoke.cs" />
     <Compile Include="Person.cs" />
     <Compile Include="Forms\fmTestControls.cs">
       <SubType>Form</SubType>

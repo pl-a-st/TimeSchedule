@@ -101,6 +101,81 @@ namespace time_schedule
             components.Remove(tip);
         }
 
+        /// <summary>Состояние развёрнутой справочной подсказки, принадлежащей штатному ToolTip.</summary>
+        private sealed class HelpContent
+        {
+            /// <summary>Заголовок и текст с отдельными абзацами.</summary>
+            internal string Title, Text;
+        }
+
+        /// <summary>Настроенные развёрнутые подсказки, не затрагивающие обычные подсказки приложения.</summary>
+        private static readonly ConditionalWeakTable<ToolTip, HelpContent> help = new ConditionalWeakTable<ToolTip, HelpContent>();
+
+        /// <summary>Показывает оформленную справку с заголовком и переносом строк на общем тематическом механизме.</summary>
+        /// <param name="tip">Выделенный компонент справки.</param>
+        /// <param name="owner">Контрол, которому принадлежит подсказка.</param>
+        /// <param name="title">Название поля.</param>
+        /// <param name="body">Пояснение с абзацами.</param>
+        /// <param name="location">Положение относительно владельца.</param>
+        internal static void ShowHelp(ToolTip tip, Control owner, string title, string body, Point location)
+        {
+            ApplyComponent(tip, owner);
+            if (!help.TryGetValue(tip, out HelpContent content))
+            {
+                content = new HelpContent(); help.Add(tip, content);
+                tip.Draw -= DrawTip; tip.Draw += DrawHelp;
+                tip.Popup += SizeHelp; tip.Disposed += HelpDisposed;
+            }
+            content.Title = title; content.Text = body;
+            tip.Show(title + "\r\n" + body, owner, location);
+        }
+
+        /// <summary>Рассчитывает размер справки по фактическому шрифту и ограниченной ширине.</summary>
+        private static void SizeHelp(object sender, PopupEventArgs e)
+        {
+            if (!help.TryGetValue((ToolTip)sender, out HelpContent content)) return;
+            Font font = e.AssociatedControl.Font;
+            int width = Math.Max(240, Math.Min(420, Screen.FromControl(e.AssociatedControl).WorkingArea.Width - 48));
+            int height = TextRenderer.MeasureText(content.Text, font, new Size(width - 24, 10000),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height;
+            e.ToolTipSize = new Size(width, height + font.Height + 38);
+        }
+
+        /// <summary>Рисует заголовок, разделитель и многострочный текст в палитре владельца.</summary>
+        private static void DrawHelp(object sender, DrawToolTipEventArgs e)
+        {
+            if (!help.TryGetValue((ToolTip)sender, out HelpContent content)) { DrawTip(sender, e); return; }
+            var palette = ThemeManager.PaletteFor(e.AssociatedControl);
+            try
+            {
+                using (var fill = new SolidBrush(palette.Surface)) e.Graphics.FillRectangle(fill, e.Bounds);
+                using (var border = new Pen(palette.Grid))
+                {
+                    e.Graphics.DrawRectangle(border, e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 1, e.Bounds.Height - 1);
+                    int y = e.Bounds.Top + e.Font.Height + 16;
+                    e.Graphics.DrawLine(border, e.Bounds.Left + 12, y, e.Bounds.Right - 12, y);
+                }
+                using (var font = new Font(e.Font, FontStyle.Bold))
+                    TextRenderer.DrawText(e.Graphics, "ⓘ  " + content.Title, font,
+                        new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + 8, e.Bounds.Width - 24, e.Font.Height + 4),
+                        palette.Text, TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
+                TextRenderer.DrawText(e.Graphics, content.Text, e.Font,
+                    new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + e.Font.Height + 23, e.Bounds.Width - 24,
+                        Math.Max(1, e.Bounds.Height - e.Font.Height - 30)), palette.Text,
+                    TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
+            }
+            catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException)
+            { System.Diagnostics.Trace.TraceWarning("Справочная подсказка: " + ex); DrawTip(sender, e); }
+        }
+
+        /// <summary>Снимает дополнительные подписки при освобождении компонента.</summary>
+        private static void HelpDisposed(object sender, EventArgs e)
+        {
+            var tip = (ToolTip)sender;
+            tip.Draw -= DrawHelp; tip.Popup -= SizeHelp; tip.Disposed -= HelpDisposed;
+            help.Remove(tip);
+        }
+
         /// <summary>Оформляет встроенное окно подсказок TreeView/ListView, в том числе окно, созданное позже.</summary>
         internal static void ApplyControl(Control control)
         {

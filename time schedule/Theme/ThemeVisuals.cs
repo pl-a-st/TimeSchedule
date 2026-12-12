@@ -153,11 +153,42 @@ namespace time_schedule
         /// <summary>Цвет линии календаря в палитре конкретного окна.</summary>
         internal static Color CalendarPersonSeparatorFor(ThemePalette palette) => BlendGridWithWindow(0.58f, palette);
 
+        /// <summary>Разделяет исполнителей двойной линией; завершает последнюю строку одной тонкой линией сетки.</summary>
+        /// <param name="graphics">Поверхность штатной или виртуальной календарной сетки.</param>
+        /// <param name="separator">Цвет внутренних разделителей исполнителей.</param>
+        /// <param name="gridLine">Тонкая линия окончания календарной сетки.</param>
+        /// <param name="left">Левая координата видимого участка.</param>
+        /// <param name="right">Правая координата видимого участка.</param>
+        /// <param name="bottom">Нижняя координата кнопки исполнителя, начало промежутка.</param>
+        /// <param name="finalPerson">Последний отображаемый исполнитель.</param>
+        internal static void DrawCalendarPersonSeparator(Graphics graphics, Pen separator, Pen gridLine,
+            int left, int right, int bottom, bool finalPerson)
+        {
+            if (finalPerson)
+            {
+                int endY = bottom - 1;
+                graphics.DrawLine(gridLine, left, endY, right, endY);
+                return;
+            }
+
+            graphics.DrawLine(separator, left, bottom, right, bottom);
+            if (Constants.MIN_ROW_HIGHT >= 2)
+                graphics.DrawLine(separator, left, bottom + 1, right, bottom + 1);
+        }
+
         /// <summary>Общая тонкая граница шапки таблицы и правой грани кнопок сотрудников.</summary>
         internal static Color CalendarHeaderLine => CalendarHeaderLineFor(ThemeManager.Palette);
 
         /// <summary>Цвет линии календаря в палитре конкретного окна.</summary>
         internal static Color CalendarHeaderLineFor(ThemePalette palette) => BlendGridWithWindow(0.68f, palette);
+
+        /// <summary>Спокойный контрастный цвет направленных связей для активной палитры календаря.</summary>
+        internal static Color CalendarLinkColor(ThemePalette palette) =>
+            palette.Window.GetBrightness() < 0.5f ? palette.Text : palette.MutedText;
+
+        /// <summary>Единообразный тонкий контур связи, сохраняющий контраст на фоне сетки и цветных полос.</summary>
+        internal static Color CalendarLinkOutline(ThemePalette palette) =>
+            palette.Window;
 
         /// <summary>Смешивает цвет сетки с поверхностью окна, не изменяя саму палитру темы.</summary>
         private static Color BlendGridWithWindow(float gridWeight, ThemePalette palette)
@@ -280,6 +311,9 @@ namespace time_schedule
         internal static Color TableValidationColor(bool error, bool selected) =>
             TaskPaletteDisplayColor(error ? 0 : 3, selected ? 3 : 1, ThemeManager.Current);
 
+        /// <summary>Неблокирующая информация в синем семействе общей палитры.</summary>
+        internal static Color TableInformationColor(bool selected) => TaskPaletteDisplayColor(5, selected ? 2 : 0, ThemeManager.Current);
+
         /// <summary>Контрастный текст на светлых оттенках проверки в обеих темах.</summary>
         internal static Color TableValidationInk => ThemeManager.Current == ThemeKind.Dark ? darkTaskInk : lightTaskInk;
 
@@ -335,6 +369,28 @@ namespace time_schedule
         {
             if (IsTaskOverdue(task)) return overdueTaskInk;
             return ThemeManager.Current == ThemeKind.Dark ? darkTaskInk : lightTaskInk;
+        }
+
+        /// <summary>Единое начертание календарной задачи по её статусу.</summary>
+        internal static FontStyle CalendarTaskFontStyle(Task task)
+        {
+            if (task.Status == TaskStatus.Closed) return FontStyle.Strikeout;
+            if (task.Status == TaskStatus.Active) return FontStyle.Underline;
+            if (task.Status == TaskStatus.To_approving) return FontStyle.Italic | FontStyle.Underline;
+            return FontStyle.Regular;
+        }
+
+        /// <summary>Общая подпись сегмента календаря со штатным оформлением просрочки.</summary>
+        internal static void DrawCalendarTaskLabel(Graphics graphics, Task task, Rectangle band, Font font,
+            bool markStart, bool markEnd)
+        {
+            bool overdue = IsTaskOverdue(task);
+            Rectangle textBounds = overdue ? TaskOverdueTextBounds(band, font, markStart, markEnd) : band;
+            if (textBounds.Width > 0)
+                TextRenderer.DrawText(graphics, task.Name ?? string.Empty, font, textBounds, TaskTextColor(task),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (overdue) DrawTaskOverdueMarkers(graphics, band, font, markStart, markEnd);
         }
 
         /// <summary>Отступ между восклицательным знаком и текстом, не меняющий геометрию полосы.</summary>

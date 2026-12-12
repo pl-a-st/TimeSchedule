@@ -289,7 +289,7 @@ namespace time_schedule
             cBxShowTask.ForeColor = palette.Text;
             foreach (Control control in plPersonButton.Controls)
                 if (control is Button button && !button.IsDisposed)
-                    ApplyPersonColors(button, palette);
+                    CalendarCanvas.ApplyPersonColors(button, palette);
             foreach (Control control in plForDate.Controls)
                 if (control is TextBox date)
                 {
@@ -383,37 +383,7 @@ namespace time_schedule
         /// <summary>Применяет палитру к заголовку сотрудника без изменения события Click.</summary>
         private void ApplyPersonTheme(Button button)
         {
-            ThemePalette palette = ThemeManager.PaletteFor(this);
-            button.UseVisualStyleBackColor = false;
-            button.FlatAppearance.BorderSize = 0;
-            ApplyPersonColors(button, palette);
-            button.Font = mainThemeFont;
-            button.Paint -= PaintPersonTableCell;
-            button.Paint += PaintPersonTableCell;
-            button.Invalidate();
-        }
-
-        /// <summary>Меняет цвета заголовка сотрудника без повторного подключения Paint.</summary>
-        /// <param name="button">Существующая кнопка сотрудника.</param>
-        /// <param name="palette">Цвета данного окна.</param>
-        private static void ApplyPersonColors(Button button, ThemePalette palette)
-        {
-            button.BackColor = palette.Button;
-            button.ForeColor = palette.Text;
-            button.FlatAppearance.MouseOverBackColor = palette.ButtonHover;
-            button.FlatAppearance.MouseDownBackColor = palette.ButtonPressed;
-        }
-
-        /// <summary>Отделяет строки сотрудников теми же линиями, что и календарь, без изменения кнопок.</summary>
-        private static void PaintPersonTableCell(object sender, PaintEventArgs e)
-        {
-            Button button = sender as Button;
-            if (button == null || button.Width < 2 || button.Height < 2) return;
-            // Горизонтальную границу уже рисует календарная сетка; второй контур
-            // на кнопке сотрудника создавал ложную двойную линию.
-            using (Pen right = new Pen(ThemeVisuals.CalendarHeaderLineFor(ThemeManager.PaletteFor(button))))
-                e.Graphics.DrawLine(right, button.Width - 1, 0,
-                    button.Width - 1, button.Height - 1);
+            CalendarCanvas.ApplyPersonTheme(button, mainThemeFont, ThemeManager.PaletteFor(this));
         }
 
         /// <summary>Завершает кнопку проектов одной линией календарной шапки.</summary>
@@ -464,13 +434,7 @@ namespace time_schedule
         /// <summary>Оформляет рабочую дату, включая акцент на сегодняшнем дне.</summary>
         private void ApplyDateTheme(DateTextBox date)
         {
-            ThemePalette palette = ThemeManager.PaletteFor(this);
-            TextBox box = date.TextBox;
-            box.BackColor = date.Date == DateTime.Today ? palette.Accent : palette.Surface;
-            box.ForeColor = palette.Text;
-            box.BorderStyle = BorderStyle.None;
-            box.Font = calendarDateFont;
-            box.Text = ThemeVisuals.CalendarDate(date.Date);
+            CalendarCanvas.ApplyDateTheme(date, calendarDateFont, ThemeManager.PaletteFor(this));
         }
 
         /// <summary>Использует общий цвет сетки из единого источника.</summary>

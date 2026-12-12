@@ -27,6 +27,24 @@ namespace time_schedule
             public override string ToString() { return name; }
         }
 
+        /// <summary>Элемент общего списка папок и файлов.</summary>
+        private sealed class BrowserEntry
+        {
+            /// <summary>Полный путь файлового объекта.</summary>
+            internal string Path;
+            /// <summary>Файл, а не каталог.</summary>
+            internal bool IsFile;
+        }
+
+        /// <summary>Маска файлов для режима открытия; null оставляет обычный выбор папки.</summary>
+        internal string FilePattern { get; set; }
+        /// <summary>Начальное имя при выборе адреса новой копии.</summary>
+        internal string InitialName { get; set; }
+        /// <summary>Проверяет название и получает имя файла; null отключает ввод имени.</summary>
+        internal Func<string, string> FileNameFor { get; set; }
+        /// <summary>Подтверждённое имя новой записи.</summary>
+        internal string SelectedName { get; private set; }
+
         /// <summary>История ранее открытых каталогов.</summary>
         private readonly Stack<string> backHistory = new Stack<string>();
         /// <summary>История каталогов, доступных при движении вперёд.</summary>
@@ -53,6 +71,7 @@ namespace time_schedule
         {
             base.OnShown(e);
             if (IsDisposed || Disposing) return;
+            ConfigureFileMode();
             FillPlaces();
             string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string initial = string.IsNullOrWhiteSpace(InitialDirectory) ? home : InitialDirectory;
@@ -60,6 +79,28 @@ namespace time_schedule
             if (!await NavigateAsync(initial, NavigationMode.New, true) && !IsDisposed && !Disposing &&
                 !string.IsNullOrWhiteSpace(home) && !SamePath(initial, home))
                 await NavigateAsync(home, NavigationMode.New, true);
+        }
+
+        /// <summary>Расширяет штатную компоновку только для запроса файла или нового имени.</summary>
+        private void ConfigureFileMode()
+        {
+            if (FilePattern != null)
+            {
+                colFolder.Text = "Папка или файл";
+                lblSelected.Text = "Выбранный файл";
+                btnSelect.Text = "Открыть";
+            }
+            if (FileNameFor != null)
+            {
+                lstPlaces.Height -= 34;
+                lvFolders.Height -= 34;
+                lblStatus.Top -= 34;
+                lblName.Visible = txtName.Visible = true;
+                txtName.MaxLength = 120;
+                txtName.KeyPress += (sender, args) => { if (!char.IsControl(args.KeyChar) && Array.IndexOf(Path.GetInvalidFileNameChars(), args.KeyChar) >= 0) args.Handled = true; };
+                txtName.Text = InitialName ?? "";
+                btnSelect.Text = "Сохранить";
+            }
         }
 
         /// <summary>Добавляет пользовательские папки, текущий проект и логические диски без чтения их содержимого.</summary>
@@ -90,7 +131,7 @@ namespace time_schedule
         }
 
         /// <summary>
-        /// Читает только подкаталоги в фоновом потоке; историю и отображение меняет
+        /// Читает подкаталоги и, в режиме открытия, подходящие файлы в фоновом потоке; историю и отображение меняет
         /// после успешного завершения. Закрытая форма не получает результатов.
         /// </summary>
         /// <param name="path">Запрошенный каталог.</param>
@@ -109,22 +150,24 @@ namespace time_schedule
                 {
                     string fullPath = NormalizePath(path, allowRelative);
                     if (!IsDriveReady(fullPath))
-                        return new KeyValuePair<string, string[]>(fullPath, null);
+                        return Tuple.Create(fullPath, (string[])null, new string[0]);
                     string[] directories = Directory.GetDirectories(fullPath);
                     Array.Sort(directories, StringComparer.CurrentCultureIgnoreCase);
-                    return new KeyValuePair<string, string[]>(fullPath, directories);
+                    string[] files = FilePattern == null ? new string[0] : Directory.GetFiles(fullPath, FilePattern);
+                    Array.Sort(files, StringComparer.CurrentCultureIgnoreCase);
+                    return Tuple.Create(fullPath, directories, files);
                 });
                 if (IsDisposed || Disposing) return false;
-                if (result.Value == null)
+                if (result.Item2 == null)
                 {
                     lblStatus.Text = "Диск недоступен";
-                    ReportUnavailableDrive(result.Key);
+                    ReportUnavailableDrive(result.Item1);
                     return false;
                 }
-                UpdateHistory(result.Key, mode);
-                currentFolder = result.Key;
-                ShowDirectories(result.Value, selectPath);
-                lblStatus.Text = "Папок: " + result.Value.Length;
+                UpdateHistory(result.Item1, mode);
+                currentFolder = result.Item1;
+                ShowDirectories(result.Item2, result.Item3, selectPath);
+                lblStatus.Text = "Папок: " + result.Item2.Length + (FilePattern == null ? "" : "   Файлов: " + result.Item3.Length);
                 return true;
             }
             catch (Exception ex) when (IsFolderError(ex))
@@ -207,8 +250,11 @@ namespace time_schedule
             }
         }
 
-        /// <summary>Показывает подкаталоги и сохраняет полные пути в элементах списка.</summary>
-        private void ShowDirectories(string[] directories, string selectPath)
+        /// <summary>Показывает подкаталоги и разрешённые файлы с полными путями.</summary>
+        /// <param name="directories">Подкаталоги.</param>
+        /// <param name="files">Файлы, соответствующие маске.</param>
+        /// <param name="selectPath">Путь для восстановления выделения.</param>
+        private void ShowDirectories(string[] directories, string[] files, string selectPath)
         {
             txtAddress.Text = currentFolder;
             lvFolders.BeginUpdate();
@@ -218,9 +264,15 @@ namespace time_schedule
                 ListViewItem selected = null;
                 foreach (string directory in directories)
                 {
-                    var item = new ListViewItem(Path.GetFileName(directory)) { Tag = directory };
+                    var item = new ListViewItem((FilePattern == null ? "" : "[Папка]  ") + Path.GetFileName(directory)) { Tag = new BrowserEntry { Path = directory } };
                     lvFolders.Items.Add(item);
                     if (SamePath(directory, selectPath)) selected = item;
+                }
+                foreach (string file in files)
+                {
+                    var item = new ListViewItem(Path.GetFileName(file)) { Tag = new BrowserEntry { Path = file, IsFile = true } };
+                    lvFolders.Items.Add(item);
+                    if (SamePath(file, selectPath)) selected = item;
                 }
                 if (selected != null)
                 {
@@ -233,24 +285,33 @@ namespace time_schedule
             UpdateSelectedPath();
         }
 
-        /// <summary>Возвращает выделенный каталог, а при отсутствии выделения — открытый каталог.</summary>
+        /// <summary>Выделенный элемент; null при отсутствии выделения.</summary>
+        private BrowserEntry SelectedEntry => lvFolders.SelectedItems.Count == 1 ? lvFolders.SelectedItems[0].Tag as BrowserEntry : null;
+
+        /// <summary>Возвращает допустимый путь в активном режиме выбора.</summary>
         private string CandidatePath
         {
-            get { return lvFolders.SelectedItems.Count == 1 ? (string)lvFolders.SelectedItems[0].Tag : currentFolder; }
+            get
+            {
+                var entry = SelectedEntry;
+                if (FilePattern != null) return entry != null && entry.IsFile ? entry.Path : null;
+                return entry?.Path ?? currentFolder;
+            }
         }
 
         /// <summary>Согласует поле подтверждения с текущим выделением.</summary>
         private void UpdateSelectedPath()
         {
             txtSelected.Text = CandidatePath ?? string.Empty;
-            btnSelect.Enabled = !busy && CandidatePath != null && SamePath(txtAddress.Text, currentFolder);
+            btnSelect.Enabled = !busy && CandidatePath != null && SamePath(txtAddress.Text, currentFolder) &&
+                (FileNameFor == null || !string.IsNullOrWhiteSpace(txtName.Text));
         }
 
         /// <summary>Обновляет доступность команд, оставляя отмену доступной при чтении сети.</summary>
         private void SetBusy(bool value, string status)
         {
             busy = value;
-            txtAddress.Enabled = btnGo.Enabled = lstPlaces.Enabled = lvFolders.Enabled = !value;
+            txtAddress.Enabled = btnGo.Enabled = lstPlaces.Enabled = lvFolders.Enabled = txtName.Enabled = !value;
             btnBack.Enabled = !value && backHistory.Count > 0;
             btnForward.Enabled = !value && forwardHistory.Count > 0;
             btnUp.Enabled = !value && currentFolder != null && !SamePath(currentFolder, Path.GetPathRoot(currentFolder));
@@ -282,7 +343,7 @@ namespace time_schedule
         /// <summary>Перечитывает текущую папку без добавления записи истории.</summary>
         private async void btnRefresh_Click(object sender, EventArgs e)
         {
-            if (currentFolder != null) await NavigateAsync(currentFolder, NavigationMode.Refresh, selectPath: CandidatePath);
+            if (currentFolder != null) await NavigateAsync(currentFolder, NavigationMode.Refresh, selectPath: SelectedEntry?.Path ?? currentFolder);
         }
 
         /// <summary>Открывает вручную введённый адрес.</summary>
@@ -336,14 +397,18 @@ namespace time_schedule
             await NavigateAsync(place.Path, NavigationMode.New, true);
         }
 
+        /// <summary>Обновляет доступность подтверждения при вводе имени новой записи.</summary>
+        private void txtName_TextChanged(object sender, EventArgs e) => UpdateSelectedPath();
+
         /// <summary>Обновляет путь подтверждения при выделении подкаталога.</summary>
         private void lvFolders_SelectedIndexChanged(object sender, EventArgs e) { UpdateSelectedPath(); }
 
         /// <summary>Открывает выделенный подкаталог двойным щелчком.</summary>
         private async void lvFolders_DoubleClick(object sender, EventArgs e)
         {
-            if (!busy && lvFolders.SelectedItems.Count == 1)
-                await NavigateAsync(CandidatePath, NavigationMode.New);
+            if (busy || SelectedEntry == null) return;
+            if (SelectedEntry.IsFile) btnSelect.PerformClick();
+            else await NavigateAsync(SelectedEntry.Path, NavigationMode.New);
         }
 
         /// <summary>Поддерживает возврат на уровень выше клавишей Backspace.</summary>
@@ -411,17 +476,25 @@ namespace time_schedule
                 await NavigateAsync(currentFolder, NavigationMode.Refresh, selectPath: created);
         }
 
-        /// <summary>Подтверждает только существующий каталог, повторно проверенный перед закрытием.</summary>
+        /// <summary>Подтверждает существующий каталог или файл; при сохранении проверяет имя и отсутствие коллизии.</summary>
         private async void btnSelect_Click(object sender, EventArgs e)
         {
             string path = CandidatePath;
             if (busy || path == null || !SamePath(txtAddress.Text, currentFolder)) return;
-            SetBusy(true, "Проверка папки…");
+            SetBusy(true, FilePattern == null ? "Проверка папки…" : "Проверка файла…");
             try
             {
+                string name = FileNameFor == null ? null : txtName.Text.Trim();
+                string newFile = FileNameFor == null ? null : Path.Combine(path, FileNameFor(name));
                 bool ready = await ThreadTask.Run(() =>
                 {
                     if (!IsDriveReady(path)) return false;
+                    if (FilePattern != null)
+                    {
+                        using (var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) { }
+                        return true;
+                    }
+                    if (newFile != null && File.Exists(newFile)) throw new IOException("Файл с таким именем уже существует.");
                     using (IEnumerator<string> entries = Directory.EnumerateFileSystemEntries(path).GetEnumerator())
                         entries.MoveNext();
                     return true;
@@ -434,14 +507,15 @@ namespace time_schedule
                     return;
                 }
                 SelectedPath = path;
+                SelectedName = name;
                 DialogResult = DialogResult.OK;
             }
             catch (Exception ex) when (IsFolderError(ex))
             {
                 if (!IsDisposed && !Disposing)
                 {
-                    lblStatus.Text = "Папка не выбрана";
-                    ReportFolderError("Не удалось выбрать папку", ex);
+                    lblStatus.Text = "Выбор не подтверждён";
+                    ReportFolderError(FilePattern == null ? "Не удалось подтвердить адрес" : "Не удалось выбрать файл", ex);
                 }
                 else Trace.WriteLine("TimeSchedule folder selection: " + ex);
             }
@@ -454,7 +528,7 @@ namespace time_schedule
         /// <summary>Оставляет ошибки файловой системы штатными, не перехватывая критические исключения процесса.</summary>
         private static bool IsFolderError(Exception ex)
         {
-            return ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+            return ex is IOException || ex is InvalidDataException || ex is UnauthorizedAccessException || ex is ArgumentException ||
                 ex is NotSupportedException || ex is SecurityException;
         }
 
@@ -463,7 +537,7 @@ namespace time_schedule
         {
             Trace.WriteLine("TimeSchedule folder dialog: " + ex);
             ThemedMessageBox.Show(this, message + ".\n\n" + ex.Message,
-                "Выбор папки", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 }

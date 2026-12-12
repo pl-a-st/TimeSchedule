@@ -78,7 +78,8 @@ namespace time_schedule
         /// <param name="excluded">Контролы с семантическим цветом, которые нельзя перекрашивать.</param>
         internal static void Apply(Control root, Font font, Control excluded = null)
         {
-            if (root == null || root.IsDisposed || root is StyledTitleBar || root is StyledThemeSwitch) return;
+            if (root == null || root.IsDisposed || root is StyledTitleBar || root is StyledThemeSwitch ||
+                root is StyledCalendarDateTextBox || root is CalendarPersonButton) return;
             if (IsGridOwned(root))
             {
                 if (root is ScrollBar && ThemeBasicControls.IsPilot(root)) ThemeNativeChrome.Apply(root);
@@ -345,7 +346,7 @@ namespace time_schedule
         /// <param name="field">Исходное поле, остающееся владельцем значения и событий.</param>
         internal static void EnsureInputFrame(Control field)
         {
-            if (field == null || field.IsDisposed || field.Parent == null ||
+            if (field == null || field.IsDisposed || field.Parent == null || field is StyledCalendarDateTextBox ||
                 field.Parent is StyledInputFrame || field.Parent is NumericUpDown || IsGridOwned(field) ||
                 field.FindForm() is Form1 || !ThemeBasicControls.IsPilot(field)) return;
             if (field is TextBoxBase || field is NumericUpDown || field is ComboBox)
@@ -512,7 +513,8 @@ namespace time_schedule
         /// <summary>Находит самостоятельные поля, не обходя их служебные дочерние элементы.</summary>
         private static void CollectInputFields(Control root, List<Control> fields)
         {
-            if (root is DataGridView || IsGridOwned(root) || root is StyledTitleBar || root is StyledInputFrame || root is StyledDatePickerSkin ||
+            if (root is DataGridView || IsGridOwned(root) || root is StyledCalendarDateTextBox ||
+                root is StyledTitleBar || root is StyledInputFrame || root is StyledDatePickerSkin ||
                 root is StyledComboBoxSkin || root is StyledFieldAdornment || root is StyledTextScrollOverlay) return;
             if (root is DateTimePicker || root is ComboBox || root is NumericUpDown ||
                 root is TextBoxBase)

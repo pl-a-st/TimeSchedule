@@ -146,6 +146,11 @@ namespace time_schedule
         static void Main(string[] args)
         {
 #if DEBUG
+            if (args.Length == 1 && args[0] == "--template-smoke")
+            {
+                Environment.ExitCode = TemplateSmoke.Run();
+                return;
+            }
             if (args.Length > 0 && (args[0] == "--batch-smoke" || args[0] == "--batch-smoke-worker" ||
                 args[0] == "--batch-smoke-verify" || args[0] == "--batch-smoke-pause-before" ||
                 args[0] == "--batch-smoke-pause-after" || args[0] == "--batch-smoke-check-crash-before" ||

@@ -43,6 +43,8 @@ namespace time_schedule
         private bool attempted;
         /// <summary>Отложенная проверка после окончания редактирования грида.</summary>
         private bool previewPending;
+        /// <summary>После первого заполненного листа размер подбирается один раз, не при последующих изменениях.</summary>
+        private bool fittedLoadedSheet;
         /// <summary>Исходный цвет новой задачи.</summary>
         private readonly Color taskColor;
         /// <summary>Календарь требуется перечитать даже при неопределённом исходе.</summary>
@@ -67,6 +69,14 @@ namespace time_schedule
             var store = ExcelMappingStore.Load();
             mapping = store.Last(false); ReloadMappings(store);
             if (store.Warning != null) lblStatus.Text = store.Warning;
+        }
+
+        /// <summary>Подбирает исходный размер окна по восстановленной схеме столбцов.</summary>
+        /// <param name="e">Данные события первого показа.</param>
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            table?.FitInitialWindow(this);
         }
 
         /// <summary>Выбирает книгу; прежний неподтверждённый пакет заменяется только явно.</summary>
@@ -134,6 +144,11 @@ namespace time_schedule
                 table.SetItems(sheet.Rows.Select(TaskTableRow.FromExcel));
                 lblFile.Text = Path.GetFileName(fileName) + " → " + Path.GetDirectoryName(taskFile);
                 Recheck();
+                if (!fittedLoadedSheet && table.Items.Count > 0)
+                {
+                    table.FitInitialWindow(this);
+                    fittedLoadedSheet = true;
+                }
                 System.Diagnostics.Trace.WriteLine("TimeSchedule import preview: ms=" + watch.ElapsedMilliseconds);
             }
             catch (OperationCanceledException) { lblStatus.Text = "Чтение отменено."; }

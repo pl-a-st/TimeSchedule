@@ -1053,22 +1053,22 @@ namespace time_schedule
             LoadingStatus = loadingStatus;
         }
         /// <summary>Сохраняет геометрию сегмента и толщину линии у его правой границы.</summary>
-        private void PlanButton(int locationX, int locationY, int width, int height, DateTime lastDay)
+        private void PlanButton(int locationX, int locationY, int width, int height, DateTime lastDay, ICollection<DateTime> holidays)
         {
             pendingSegments.Add(new Rectangle(locationX, locationY, width, height));
-            rightWeekSeparators.Add(IsNextVisibleDayMonday(lastDay));
+            rightWeekSeparators.Add(IsNextVisibleDayMonday(lastDay, holidays));
             plannedButtonCount++;
         }
 
         /// <summary>Определяет, начинается ли следующая отображаемая колонка с понедельника.</summary>
-        private static bool IsNextVisibleDayMonday(DateTime lastDay)
+        private static bool IsNextVisibleDayMonday(DateTime lastDay, ICollection<DateTime> holidays)
         {
             if (lastDay.Date >= DateTime.MaxValue.Date)
                 return false;
             DateTime next = lastDay.Date.AddDays(1);
             while (next.DayOfWeek == DayOfWeek.Saturday ||
                 next.DayOfWeek == DayOfWeek.Sunday ||
-                Program.listNonWorkingDays.NonWorkingDays.Contains(next))
+                holidays.Contains(next))
             {
                 if (next.Date >= DateTime.MaxValue.Date)
                     return false;
@@ -1363,27 +1363,36 @@ namespace time_schedule
         {
             Task = task;
             int locationY = 0;
-            int locationX = 0;
-            int width = 0;
-            List<Task> listTaskThisPerson = new List<Task>();
             foreach (PersonButton personButton in listPersonButton.PersonButtons)
             {
                 if (personButton.Person.PersonFamaly == task.PersonFamaly)
                 {
-                    listTaskThisPerson = personButton.Person.ListTask.Tasks;
                     locationY = personButton.Button.Location.Y;
                 }
             }
             locationY += Task.PlaceInSynchTask * Constants.ROW_HIGHT;
 
-            int dateTableLastNumCol = (maxDateFinish - minDateStart).Days;
+            PlanSegments(locationY, minDateStart, maxDateFinish, Program.listNonWorkingDays.NonWorkingDays);
+        }
+
+        /// <summary>Планирует те же сегменты на отдельном календаре без глобальной модели.</summary>
+        internal TaskButton(Task task, int rowY, DateTime minDateStart, DateTime maxDateFinish, ICollection<DateTime> holidays)
+        {
+            Task = task;
+            PlanSegments(rowY, minDateStart, maxDateFinish, holidays);
+        }
+
+        /// <summary>Общая геометрия полосы по календарю вызывающей стороны.</summary>
+        private void PlanSegments(int locationY, DateTime minDateStart, DateTime maxDateFinish, ICollection<DateTime> holidays)
+        {
+            int locationX = 0, width = 0;
             DateTime dateTime = minDateStart;
             while ((dateTime.Date != Task.DateStart.Date) && (dateTime < maxDateFinish))
             {
                 if (
                     dateTime.DayOfWeek != DayOfWeek.Saturday &&
                     dateTime.DayOfWeek != DayOfWeek.Sunday &&
-                    !Program.listNonWorkingDays.NonWorkingDays.Contains(dateTime.Date)
+                    !holidays.Contains(dateTime.Date)
                     )
                     locationX += Constants.COLUMN_WITH;
                 dateTime = dateTime.AddDays(1);
@@ -1395,7 +1404,7 @@ namespace time_schedule
                 if (
                     dateTime.DayOfWeek != DayOfWeek.Sunday &&
                     dateTime.DayOfWeek != DayOfWeek.Saturday &&
-                    !Program.listNonWorkingDays.NonWorkingDays.Contains(dateTime.Date))
+                    !holidays.Contains(dateTime.Date))
                 {
                     width += Constants.COLUMN_WITH;
                     numberOfDay++;
@@ -1405,7 +1414,7 @@ namespace time_schedule
                         dateTime.Date == Task.DateFinish.Date) &&
                         dateTime.AddDays(3).Date != Task.DateFinish.Date)
                     {
-                        PlanButton(locationX, locationY, width, Constants.ROW_HIGHT, dateTime);
+                        PlanButton(locationX, locationY, width, Constants.ROW_HIGHT, dateTime, holidays);
                         locationX += width;
                         width = 0;
                         numberOfDay = 0;

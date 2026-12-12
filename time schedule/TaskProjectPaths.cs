@@ -36,7 +36,7 @@ namespace time_schedule
         private static string Escape(string value) => value.Replace("\\", "\\\\").Replace("/", "\\/").Replace(";", "\\;");
 
         /// <summary>Читает полные пути с экранированием; пустой текст означает отсутствие отметок.</summary>
-        private static IEnumerable<string[]> Parse(string text)
+        internal static IEnumerable<string[]> Parse(string text)
         {
             if (string.IsNullOrWhiteSpace(text)) yield break;
             var part = new StringBuilder();

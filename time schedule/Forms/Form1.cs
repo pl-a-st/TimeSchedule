@@ -354,11 +354,7 @@ namespace time_schedule
         /// <summary>Формирует общую подсказку для WinForms-кнопки и рисуемой полосы задачи.</summary>
         private static string GetTaskToolTipText(Task task)
         {
-            string numTaskAfter = task.TaskNumberAfter > 0 ? "псоле №" + task.TaskNumberAfter : string.Empty;
-            return "№" + task.Number + "\n" + task.Name + "\n" +
-                "до " + task.DateFinish.ToString().Split(' ')[0] + "\n" +
-                "Статус: " + ((TaskStatusRus)(int)task.Status).ToString().Replace("_", " ") + "\n" +
-                numTaskAfter;
+            return CalendarCanvas.TaskHint(task);
         }
 
         /// <summary>Обработчик очереди UI, ожидающий завершения ближайшего цикла Paint.</summary>
@@ -1080,33 +1076,10 @@ namespace time_schedule
                         y < bottom; y += Constants.ROW_HIGHT)
                         graphics.DrawLine(rowPen, 0, y, pBForLine.Width, y);
                     bool finalPerson = bottom >= pBForLine.Height;
-                    DrawCalendarPersonSeparator(graphics, separatorPen, rowPen,
+                    ThemeVisuals.DrawCalendarPersonSeparator(graphics, separatorPen, rowPen,
                         0, pBForLine.Width, bottom, finalPerson);
                 }
             }
-        }
-
-        /// <summary>Разделяет исполнителей двойной линией; завершает последнюю строку одной тонкой линией сетки.</summary>
-        /// <param name="graphics">Поверхность штатной или виртуальной календарной сетки.</param>
-        /// <param name="separator">Цвет внутренних разделителей исполнителей.</param>
-        /// <param name="gridLine">Тонкая линия окончания календарной сетки.</param>
-        /// <param name="left">Левая координата видимого участка.</param>
-        /// <param name="right">Правая координата видимого участка.</param>
-        /// <param name="bottom">Нижняя координата кнопки исполнителя, начало промежутка.</param>
-        /// <param name="finalPerson">Последний отображаемый исполнитель.</param>
-        private static void DrawCalendarPersonSeparator(Graphics graphics, Pen separator, Pen gridLine,
-            int left, int right, int bottom, bool finalPerson)
-        {
-            if (finalPerson)
-            {
-                int endY = bottom - 1;
-                graphics.DrawLine(gridLine, left, endY, right, endY);
-                return;
-            }
-
-            graphics.DrawLine(separator, left, bottom, right, bottom);
-            if (Constants.MIN_ROW_HIGHT >= 2)
-                graphics.DrawLine(separator, left, bottom + 1, right, bottom + 1);
         }
 
         /// <summary>Рисует вертикальные границы дат, выделяя понедельники, одним графическим контекстом.</summary>
@@ -1933,36 +1906,13 @@ namespace time_schedule
             {
                 return;
             }
-            int locationX = 0;
-            foreach (DateTextBox DateTextBox in Program.PoolTextBox.ListTextBoxes)
-            {
-                if (DateTextBox.Date.Date < targetDateTime)
-                {
-                    locationX += Constants.COLUMN_WITH;
-                }
-                else
-                {
-                    break;
-                }
-            }
-            int NewLocationX = locationX - 5 * Constants.COLUMN_WITH;
+            int locationX = CalendarCanvas.DateOffset(Program.PoolTextBox.ListTextBoxes.Select(box => box.Date), targetDateTime);
             try
             {
-                if (NewLocationX > 0)
-                {
-                    plMain.HorizontalScroll.Value = NewLocationX;
-                    plMain.HorizontalScroll.Value = NewLocationX;
-                    plForDate.HorizontalScroll.Value = NewLocationX;
-                    plForDate.HorizontalScroll.Value = NewLocationX;
-
-                }
-                else
-                {
-                    plMain.HorizontalScroll.Value = locationX;
-                    plMain.HorizontalScroll.Value = locationX;
-                    plForDate.HorizontalScroll.Value = locationX;
-                    plForDate.HorizontalScroll.Value = locationX;
-                }
+                plMain.HorizontalScroll.Value = locationX;
+                plMain.HorizontalScroll.Value = locationX;
+                plForDate.HorizontalScroll.Value = locationX;
+                plForDate.HorizontalScroll.Value = locationX;
             }
             catch (Exception ex)
             {
@@ -2119,11 +2069,32 @@ namespace time_schedule
             }
         }
 
+        /// <summary>Открывает черновик создания проекта; обновляет календарь один раз после публикации.</summary>
+        private void TemplateProject_Click(object sender, EventArgs e)
+        {
+            if (Program.UserType != UserType.Admin || Maintenance.ShutdownRequested) return;
+            try
+            {
+                using (var dialog = new TemplateProjectForm(Dals.TakeMainPathFile(Constants.TASKS_BIN)))
+                {
+                    dialog.ShowDialog(this);
+                    if (dialog.NeedsRefresh && !Maintenance.ShutdownRequested && !IsDisposed)
+                        ShowProgressbarAndMakeRefresh();
+                }
+            }
+            catch (Exception ex) when (ProjectTemplateStore.IsRecoverable(ex))
+            {
+                Trace.TraceWarning(ex.ToString());
+                ThemedMessageBox.Show(this, ex.Message);
+            }
+        }
+
         private void toolStripMenuItem2_Click_1(object sender, EventArgs e)
         {
             Program.UserType = UserType.Reader;
             btnNewTask.Visible = false;
             importExcelMenuItem.Visible = false;
+            templateProjectMenuItem.Visible = false;
         }
 
         private void adminToolStripMenuItem_Click(object sender, EventArgs e)
@@ -2131,6 +2102,7 @@ namespace time_schedule
             Program.UserType = UserType.Admin;
             btnNewTask.Visible = true;
             importExcelMenuItem.Visible = true;
+            templateProjectMenuItem.Visible = true;
         }
 
         /// <summary>Сохраняет синхронизацию горизонтальной прокрутки панелей при прокрутке исполнителей.</summary>
@@ -2908,7 +2880,7 @@ namespace time_schedule
         private bool canvasPilotMoveByClick;
 
         /// <summary>Фильтр колеса мыши над всеми элементами календаря, включая дочерние контролы.</summary>
-        private CanvasCalendarWheelFilter canvasPilotWheelFilter;
+        private CalendarWheelFilter canvasPilotWheelFilter;
 
         /// <summary>Накопленная неполная дельта горизонтальной прокрутки для точных колёс и тачпадов.</summary>
         private int canvasPilotHorizontalWheelRemainder;
@@ -2934,19 +2906,11 @@ namespace time_schedule
         /// <summary>Смещение захваченного столбца от начала полосы исходной задачи.</summary>
         private int canvasPilotDragColumnOffset;
 
-        /// <summary>Режим взаимодействия с полосой: перенос или изменение одной из границ.</summary>
-        private enum CanvasPilotDragMode
-        {
-            Move,
-            ResizeStart,
-            ResizeFinish
-        }
-
         /// <summary>Режим, определённый по месту первоначального нажатия на полосу.</summary>
-        private CanvasPilotDragMode canvasPilotPressedMode = CanvasPilotDragMode.Move;
+        private CalendarGrabMode canvasPilotPressedMode = CalendarGrabMode.Move;
 
         /// <summary>Режим текущего предпросмотра; не меняется при прокрутке календаря.</summary>
-        private CanvasPilotDragMode canvasPilotDragMode = CanvasPilotDragMode.Move;
+        private CalendarGrabMode canvasPilotDragMode = CalendarGrabMode.Move;
 
         /// <summary>Признак удержания мыши при предварительном переносе или изменении длительности.</summary>
         private bool canvasPilotDragActive;
@@ -3034,7 +2998,8 @@ namespace time_schedule
                 plMain.MouseUp += CanvasPilot_PanelMouseUp;
                 InitializeCanvasPilotMenu();
                 canvasPilotDragTracker.Tick += CanvasPilotDragTracker_Tick;
-                canvasPilotWheelFilter = new CanvasCalendarWheelFilter(this);
+                canvasPilotWheelFilter = new CalendarWheelFilter(this, ScrollCanvasCalendarWheel,
+                    () => plMain.Visible && (canvasPilotTaskMenu == null || !canvasPilotTaskMenu.Visible), plMain, plForDate, plPersonButton);
                 Application.AddMessageFilter(canvasPilotWheelFilter);
                 Trace.WriteLine("TimeSchedule canvas-pilot: mode=canvas-interactive-v17 interaction=hover,edit,menu,status,wheel,drag-preview,edge-resize");
             }
@@ -3143,47 +3108,19 @@ namespace time_schedule
         {
             if (Program.ListTaskButtons == null)
                 return null;
-            List<TaskButton> tasks = Program.ListTaskButtons.TaskButtons;
-            for (int i = tasks.Count - 1; i >= 0; i--)
-            {
-                foreach (Rectangle planned in tasks[i].CanvasPilotSegments)
-                {
-                    Rectangle hitArea = new Rectangle(planned.X + 1, planned.Y + 1,
-                        planned.Width - 2, planned.Height - 1);
-                    if (hitArea.Width > 0 && hitArea.Height > 0 && hitArea.Contains(location))
-                        return tasks[i];
-                }
-            }
-            return null;
+            return CalendarCanvas.Hit(Program.ListTaskButtons.TaskButtons, location);
         }
 
         /// <summary>Находит внешнюю левую или правую границу задачи, игнорируя стыки её сегментов.</summary>
         /// <param name="task">Задача под указателем.</param>
         /// <param name="location">Координаты указателя на холсте.</param>
         /// <returns>Режим захвата, разрешённый только администратору.</returns>
-        private static CanvasPilotDragMode GetCanvasPilotGrabMode(TaskButton task, Point location)
+        private static CalendarGrabMode GetCanvasPilotGrabMode(TaskButton task, Point location)
         {
             if (task == null || Program.UserType != UserType.Admin)
-                return CanvasPilotDragMode.Move;
+                return CalendarGrabMode.Move;
 
-            int left = int.MaxValue;
-            int right = int.MinValue;
-            foreach (Rectangle segment in task.CanvasPilotSegments)
-            {
-                left = Math.Min(left, segment.Left + 1);
-                right = Math.Max(right, segment.Right - 2);
-            }
-            if (left > right)
-                return CanvasPilotDragMode.Move;
-
-            const int edgeSize = 8;
-            int startDistance = Math.Abs(location.X - left);
-            int finishDistance = Math.Abs(location.X - right);
-            if (startDistance <= edgeSize && startDistance <= finishDistance)
-                return CanvasPilotDragMode.ResizeStart;
-            if (finishDistance <= edgeSize)
-                return CanvasPilotDragMode.ResizeFinish;
-            return CanvasPilotDragMode.Move;
+            return CalendarCanvas.Grab(task, location);
         }
 
         /// <summary>Меняет подсветку задачи и курсор при переходе от центра полосы к её краям.</summary>
@@ -3198,7 +3135,7 @@ namespace time_schedule
             }
             if (!canvasPilotDragActive)
                 pBForLine.Cursor = task == null ? Cursors.Default :
-                    GetCanvasPilotGrabMode(task, GetCanvasPilotCursorPoint()) == CanvasPilotDragMode.Move
+                    GetCanvasPilotGrabMode(task, GetCanvasPilotCursorPoint()) == CalendarGrabMode.Move
                     ? Cursors.Hand : Cursors.SizeWE;
         }
 
@@ -3226,9 +3163,7 @@ namespace time_schedule
             if (canvasPilotPressedTask != null && Program.UserType == UserType.Admin &&
                 (Control.MouseButtons & MouseButtons.Left) == MouseButtons.Left)
             {
-                Size threshold = SystemInformation.DragSize;
-                if (Math.Abs(location.X - canvasPilotPressPoint.X) > threshold.Width / 2 ||
-                    Math.Abs(location.Y - canvasPilotPressPoint.Y) > threshold.Height / 2)
+                if (CalendarCanvas.DragStarted(canvasPilotPressPoint, location))
                 {
                     BeginCanvasPilotDrag(location);
                     return;
@@ -3263,7 +3198,7 @@ namespace time_schedule
 
             canvasPilotPressedTask = selected;
             canvasPilotPressPoint = startPoint;
-            canvasPilotPressedMode = CanvasPilotDragMode.Move;
+            canvasPilotPressedMode = CalendarGrabMode.Move;
             BeginCanvasPilotDrag(startPoint, true);
             if (canvasPilotDragActive)
                 Trace.WriteLine("TimeSchedule canvas-drag: phase=menu-start root=" +
@@ -3365,10 +3300,7 @@ namespace time_schedule
                 return;
 
             TaskButton pressed = canvasPilotPressedTask;
-            Size threshold = SystemInformation.DragSize;
-            bool moved =
-                Math.Abs(location.X - canvasPilotPressPoint.X) > threshold.Width / 2 ||
-                Math.Abs(location.Y - canvasPilotPressPoint.Y) > threshold.Height / 2;
+            bool moved = CalendarCanvas.DragStarted(canvasPilotPressPoint, location);
 
             if (pressed != null && moved && Program.UserType == UserType.Admin)
             {
@@ -3400,13 +3332,13 @@ namespace time_schedule
             if (firstSegment.Width <= 0)
                 return;
 
-            CanvasPilotDragMode mode = moveByClick ? CanvasPilotDragMode.Move : canvasPilotPressedMode;
-            List<Task> chain = mode == CanvasPilotDragMode.ResizeStart
+            CalendarGrabMode mode = moveByClick ? CalendarGrabMode.Move : canvasPilotPressedMode;
+            List<Task> chain = mode == CalendarGrabMode.ResizeStart
                 ? new List<Task> { root.Task } : CollectCanvasPilotDragChain(root.Task);
             Dictionary<long, string> expected;
             try
             {
-                expected = mode == CanvasPilotDragMode.ResizeStart
+                expected = mode == CalendarGrabMode.ResizeStart
                     ? TaskStore.Capture(Program.ListTasksAllPersonToSave,
                         new[] { root.Task.Number })
                     : TaskStore.CaptureWithDependents(Program.ListTasksAllPersonToSave,
@@ -3424,8 +3356,7 @@ namespace time_schedule
             }
             canvasPilotDragRoot = root;
             canvasPilotDragMode = mode;
-            canvasPilotDragColumnOffset = (canvasPilotPressPoint.X - firstSegment.X) /
-                Constants.COLUMN_WITH;
+            canvasPilotDragColumnOffset = CalendarCanvas.DragOffset(root, canvasPilotPressPoint);
             canvasPilotDragChain = chain;
             canvasPilotDragExpected = expected;
             canvasPilotPreviewLogged = 0;
@@ -3438,7 +3369,7 @@ namespace time_schedule
             if (!moveByClick)
                 pBForLine.Capture = true;
             canvasPilotDragTracker.Start();
-            pBForLine.Cursor = mode == CanvasPilotDragMode.Move ? Cursors.SizeAll : Cursors.SizeWE;
+            pBForLine.Cursor = mode == CalendarGrabMode.Move ? Cursors.SizeAll : Cursors.SizeWE;
             Trace.WriteLine("TimeSchedule canvas-drag: phase=start root=" + root.Task.Number +
                 " mode=" + mode + " chain=" + canvasPilotDragChain.Count +
                 " storage-unchanged=True");
@@ -3473,7 +3404,7 @@ namespace time_schedule
             if (!canvasPilotDragActive || canvasPilotDragChain == null ||
                 Program.PoolTextBox == null || Program.ListPersonButton == null)
                 return;
-            if (canvasPilotDragMode != CanvasPilotDragMode.Move)
+            if (canvasPilotDragMode != CalendarGrabMode.Move)
             {
                 UpdateCanvasPilotResizePreview(location);
                 return;
@@ -3522,17 +3453,16 @@ namespace time_schedule
             if (dates.Count == 0)
                 return;
 
-            int index = location.X < 0 ? 0 : location.X / Constants.COLUMN_WITH;
-            index = Math.Min(index, dates.Count - 1);
+            int index = CalendarCanvas.EdgeColumn(location.X, dates.Count);
             DateTime edgeDate = dates[index].Date.Date;
             Task root = canvasPilotDragRoot.Task;
-            DateTime start = canvasPilotDragMode == CanvasPilotDragMode.ResizeStart
+            DateTime start = canvasPilotDragMode == CalendarGrabMode.ResizeStart
                 ? edgeDate : root.DateStart.Date;
-            DateTime finish = canvasPilotDragMode == CanvasPilotDragMode.ResizeFinish
+            DateTime finish = canvasPilotDragMode == CalendarGrabMode.ResizeFinish
                 ? edgeDate : root.DateFinish.Date;
             if (start > finish)
             {
-                if (canvasPilotDragMode == CanvasPilotDragMode.ResizeStart)
+                if (canvasPilotDragMode == CalendarGrabMode.ResizeStart)
                     start = finish;
                 else
                     finish = start;
@@ -3571,7 +3501,7 @@ namespace time_schedule
             projectedRoot.ChangeDateRange(start, finish);
             preview.ProjectedTasks.Add(projectedRoot.Number, projectedRoot);
 
-            if (canvasPilotDragMode == CanvasPilotDragMode.ResizeFinish)
+            if (canvasPilotDragMode == CalendarGrabMode.ResizeFinish)
             {
                 for (int i = 1; i < canvasPilotDragChain.Count; i++)
                 {
@@ -3886,7 +3816,7 @@ namespace time_schedule
                 return;
             }
 
-            if (canvasPilotDragMode == CanvasPilotDragMode.Move)
+            if (canvasPilotDragMode == CalendarGrabMode.Move)
                 FinishCanvasPilotMovePreview(preview, root, expected);
             else
                 FinishCanvasPilotResizePreview(preview, root, expected);
@@ -3939,7 +3869,7 @@ namespace time_schedule
                 "просмотра. Отобразите их исполнителей и повторите изменение."))
                 return;
 
-            CanvasPilotDragMode mode = canvasPilotDragMode;
+            CalendarGrabMode mode = canvasPilotDragMode;
             long rootNumber = root.Task.Number;
             StopCanvasPilotDragForSave();
             Result result = Program.SaveProgramData(
@@ -4035,13 +3965,13 @@ namespace time_schedule
         /// <param name="mode">Захваченный край; при изменении начала потомки не сдвигаются.</param>
         /// <param name="expected">Версии записываемых задач на момент захвата.</param>
         private static void ApplyCanvasPilotResizeChanges(CanvasPilotDragPreview preview,
-            long rootNumber, CanvasPilotDragMode mode, Dictionary<long, string> expected)
+            long rootNumber, CalendarGrabMode mode, Dictionary<long, string> expected)
         {
             ListTasks current = Program.ListTasksAllPersonToSave;
             Task currentRoot = current.Tasks.FirstOrDefault(task => task.Number == rootNumber);
             if (currentRoot == null)
                 throw new TaskConflictException("Изменяемая задача удалена другим пользователем.");
-            List<Task> chain = mode == CanvasPilotDragMode.ResizeStart
+            List<Task> chain = mode == CalendarGrabMode.ResizeStart
                 ? new List<Task> { currentRoot } : CollectCanvasPilotDragChain(currentRoot);
             if (!new HashSet<long>(chain.Select(task => task.Number)).SetEquals(expected.Keys))
                 throw new TaskConflictException("Состав связанных задач изменился. " +
@@ -4076,8 +4006,8 @@ namespace time_schedule
             bool hadPreview = canvasPilotDragPreview != null;
             canvasPilotDragActive = false;
             canvasPilotMoveByClick = false;
-            canvasPilotDragMode = CanvasPilotDragMode.Move;
-            canvasPilotPressedMode = CanvasPilotDragMode.Move;
+            canvasPilotDragMode = CalendarGrabMode.Move;
+            canvasPilotPressedMode = CalendarGrabMode.Move;
             canvasPilotDragPreview = null;
             canvasPilotDragChain = null;
             canvasPilotDragExpected = null;
@@ -4269,42 +4199,11 @@ namespace time_schedule
         {
             int origin = CalendarViewportOrigin;
             int verticalOffset = CalendarViewportVerticalOffset;
-            using (Pen rowPen = new Pen(CalendarGridColor, 1))
-            using (Pen separatorPen = new Pen(ThemeVisuals.CalendarPersonSeparatorFor(ThemeManager.PaletteFor(this)), 1))
-            using (Pen penGrey = new Pen(CalendarGridColor, 1))
-            using (Pen penMonday = new Pen(ThemeVisuals.CalendarWeekSeparatorFor(ThemeManager.PaletteFor(this)), 2))
-            {
-                foreach (PersonButton personButton in Program.ListPersonButton.PersonButtons)
-                {
-                    if (personButton.Person.ListTask.Tasks.Count == 0)
-                        continue;
-                    int y = personButton.Button.Top -
-                        plPersonButton.AutoScrollPosition.Y + verticalOffset;
-                    int bottom = y + personButton.Button.Height;
-                    for (int rowY = y + Constants.ROW_HIGHT;
-                        rowY < bottom; rowY += Constants.ROW_HIGHT)
-                    {
-                        if (rowY >= clip.Top && rowY <= clip.Bottom)
-                            graphics.DrawLine(rowPen, clip.Left, rowY, clip.Right, rowY);
-                    }
-                    bool finalPerson = personButton.Button.Bottom >= pBForLine.Height;
-                    int separatorTop = finalPerson ? bottom - 1 : bottom;
-                    int separatorHeight = finalPerson ? 1 : Constants.MIN_ROW_HIGHT;
-                    if (separatorTop < clip.Bottom && separatorTop + separatorHeight > clip.Top)
-                        DrawCalendarPersonSeparator(graphics, separatorPen, rowPen,
-                            clip.Left, clip.Right, bottom, finalPerson);
-                }
-                foreach (DateTextBox date in Program.PoolTextBox.ListTextBoxes)
-                {
-                    int x = date.LocationX - origin;
-                    if (x < clip.Left)
-                        continue;
-                    if (x > clip.Right)
-                        break;
-                    graphics.DrawLine(date.Date.DayOfWeek == DayOfWeek.Monday ? penMonday : penGrey,
-                        x, clip.Top, x, clip.Bottom);
-                }
-            }
+            var rows = Program.ListPersonButton.PersonButtons.Where(p => p.Person.ListTask.Tasks.Count > 0)
+                .Select(p => (p.Button.Top - plPersonButton.AutoScrollPosition.Y + verticalOffset,
+                    p.Button.Height, p.Button.Bottom >= pBForLine.Height));
+            var dates = Program.PoolTextBox.ListTextBoxes.Select(d => (d.LocationX - origin, d.Date));
+            CalendarCanvas.DrawGrid(graphics, clip, rows, dates, ThemeManager.PaletteFor(this));
         }
 
         /// <summary>Рисует существующие полосы, пропуская временно замещённые предпросмотром.</summary>
@@ -4318,30 +4217,9 @@ namespace time_schedule
                 if (canvasPilotDragPreview != null &&
                     canvasPilotDragPreview.VisibleTaskNumbers.Contains(taskButton.Task.Number))
                     continue;
-                Task task = taskButton.Task;
-                var plannedSegments = taskButton.CanvasPilotSegments.ToList();
-                for (int segmentIndex = 0; segmentIndex < plannedSegments.Count; segmentIndex++)
-                {
-                    Rectangle planned = plannedSegments[segmentIndex];
-                    Rectangle rectangle = ThemeVisuals.TaskBandBounds(planned,
-                        CalendarViewportOrigin, CalendarViewportVerticalOffset,
-                        task.PlaceInSynchTask == 0 && planned.Y > 0,
-                        taskButton.IsRightWeekSeparator(segmentIndex),
-                        taskButton.IsWeekSplit(segmentIndex - 1), taskButton.IsWeekSplit(segmentIndex));
-                    if (rectangle.Width <= 0 || rectangle.Height <= 0 ||
-                        !clip.IntersectsWith(rectangle))
-                        continue;
-
-                    Color displayColor = ThemeVisuals.TaskDisplayColor(task.Color);
-                    Color color = ReferenceEquals(canvasPilotHoveredTask, taskButton)
-                        ? GetCanvasPilotHoverColor(displayColor) : displayColor;
-                    ThemeVisuals.FillTask(graphics, rectangle, GetCanvasPilotBrush(color),
-                        roundLeft: segmentIndex == 0, roundRight: segmentIndex == plannedSegments.Count - 1);
-                    DrawCanvasPilotTaskLabel(graphics, task, rectangle,
-                        segmentIndex == 0 || taskButton.IsWeekSplit(segmentIndex - 1),
-                        segmentIndex == plannedSegments.Count - 1);
-                    segments++;
-                }
+                CalendarCanvas.DrawBand(graphics, clip, taskButton, CalendarViewportOrigin, CalendarViewportVerticalOffset,
+                    GetCanvasPilotBrush, GetCanvasPilotFont, ReferenceEquals(canvasPilotHoveredTask, taskButton),
+                    false, false, false, ThemeManager.PaletteFor(this), ref segments);
             }
         }
 
@@ -4379,57 +4257,9 @@ namespace time_schedule
                 task.PlaceInSynchTask * Constants.ROW_HIGHT;
             int snapOffsetY = rowY - firstSegment.Y -
                 CalendarViewportVerticalOffset;
-            using (Pen outline = new Pen(Color.FromArgb(230, 55, 55, 65), 1))
-            {
-                outline.DashStyle = System.Drawing.Drawing2D.DashStyle.Dash;
-                var plannedSegments = taskBand.CanvasPilotSegments.ToList();
-                for (int segmentIndex = 0; segmentIndex < plannedSegments.Count; segmentIndex++)
-                {
-                    Rectangle planned = plannedSegments[segmentIndex];
-                    Rectangle rectangle = ThemeVisuals.TaskBandBounds(planned,
-                        CalendarViewportOrigin, snapOffsetY + CalendarViewportVerticalOffset,
-                        task.PlaceInSynchTask == 0 && planned.Y > 0,
-                        taskBand.IsRightWeekSeparator(segmentIndex),
-                        taskBand.IsWeekSplit(segmentIndex - 1), taskBand.IsWeekSplit(segmentIndex));
-                    if (rectangle.Width <= 0 || rectangle.Height <= 0 ||
-                        !clip.IntersectsWith(rectangle))
-                        continue;
-                    bool isDependentMove = canvasPilotDragPreview.ProjectedTasks
-                        .ContainsKey(task.Number);
-                    Color displayColor = ThemeVisuals.TaskDisplayColor(task.Color);
-                    Color previewColor = isDependentMove
-                        ? Color.FromArgb(195, displayColor) : displayColor;
-                    ThemeVisuals.FillTask(graphics, rectangle, GetCanvasPilotBrush(previewColor), outline,
-                        segmentIndex == 0, segmentIndex == plannedSegments.Count - 1);
-                    DrawCanvasPilotTaskLabel(graphics, task, rectangle,
-                        segmentIndex == 0 || taskBand.IsWeekSplit(segmentIndex - 1),
-                        segmentIndex == plannedSegments.Count - 1);
-                    segments++;
-                }
-            }
-        }
-
-        /// <summary>Выводит подпись сегмента и отдельные винные знаки просрочки без их пересечения.</summary>
-        /// <param name="graphics">Поверхность интерактивного календаря.</param>
-        /// <param name="task">Задача с её исходным статусом и названием.</param>
-        /// <param name="band">Прямоугольник видимой полосы.</param>
-        /// <param name="markStart">Первый сегмент или начало после недельной границы.</param>
-        /// <param name="markEnd">Последний сегмент задачи.</param>
-        private void DrawCanvasPilotTaskLabel(Graphics graphics, Task task, Rectangle band,
-            bool markStart, bool markEnd)
-        {
-            Font font = GetCanvasPilotFont(task);
-            bool overdue = ThemeVisuals.IsTaskOverdue(task);
-            Rectangle textBounds = overdue
-                ? ThemeVisuals.TaskOverdueTextBounds(band, font, markStart, markEnd)
-                : band;
-            if (textBounds.Width > 0)
-                TextRenderer.DrawText(graphics, task.Name ?? string.Empty, font, textBounds,
-                    GetCanvasPilotTextColor(task),
-                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
-                    TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            if (overdue)
-                ThemeVisuals.DrawTaskOverdueMarkers(graphics, band, font, markStart, markEnd);
+            CalendarCanvas.DrawBand(graphics, clip, taskBand, CalendarViewportOrigin, snapOffsetY + CalendarViewportVerticalOffset,
+                GetCanvasPilotBrush, GetCanvasPilotFont, false, true,
+                canvasPilotDragPreview.ProjectedTasks.ContainsKey(task.Number), false, ThemeManager.PaletteFor(this), ref segments);
         }
 
         /// <summary>После ошибки рисования сообщает пользователю о неполном календаре без модального окна внутри Paint.</summary>
@@ -4457,19 +4287,6 @@ namespace time_schedule
             }
         }
 
-        /// <summary>Слегка меняет яркость полосы при наведении, сохраняя её исходный цвет и прозрачность.</summary>
-        private static Color GetCanvasPilotHoverColor(Color color)
-        {
-            const int maxChannel = 255;
-            const int hoverStrength = 24;
-            int luminance = (299 * color.R + 587 * color.G + 114 * color.B) / 1000;
-            Color tint = luminance < 100 ? Color.White : Color.Black;
-            return Color.FromArgb(color.A,
-                (color.R * (maxChannel - hoverStrength) + tint.R * hoverStrength) / maxChannel,
-                (color.G * (maxChannel - hoverStrength) + tint.G * hoverStrength) / maxChannel,
-                (color.B * (maxChannel - hoverStrength) + tint.B * hoverStrength) / maxChannel);
-        }
-
         /// <summary>Возвращает одну кисть для каждого фактически использованного цвета.</summary>
         private SolidBrush GetCanvasPilotBrush(Color color)
         {
@@ -4486,25 +4303,13 @@ namespace time_schedule
         /// <param name="task">Задача, определяющая оформление шрифта по статусу.</param>
         private Font GetCanvasPilotFont(Task task)
         {
-            FontStyle style = FontStyle.Regular;
-            if (task.Status == TaskStatus.Closed)
-                style = FontStyle.Strikeout;
-            else if (task.Status == TaskStatus.Active)
-                style = FontStyle.Underline;
-            else if (task.Status == TaskStatus.To_approving)
-                style = FontStyle.Italic | FontStyle.Underline;
+            FontStyle style = ThemeVisuals.CalendarTaskFontStyle(task);
             if (!canvasPilotFonts.TryGetValue(style, out Font font))
             {
                 font = new Font(Control.DefaultFont, style);
                 canvasPilotFonts.Add(style, font);
             }
             return font;
-        }
-
-        /// <summary>Использует единое правило читаемости и выделения просроченных задач.</summary>
-        private static Color GetCanvasPilotTextColor(Task task)
-        {
-            return ThemeVisuals.TaskTextColor(task);
         }
 
         /// <summary>Записывает показатели контролов, USER/GDI, памяти и размера растра календаря.</summary>
@@ -4541,61 +4346,14 @@ namespace time_schedule
 #endif
         }
 
-        /// <summary>Перехватывает колесо мыши в области календаря до штатной вертикальной прокрутки WinForms.</summary>
-        private sealed class CanvasCalendarWheelFilter : IMessageFilter
-        {
-            /// <summary>Главное окно, которому принадлежит фильтр.</summary>
-            private readonly Form1 owner;
-
-            /// <summary>Создаёт фильтр для единственного окна календаря.</summary>
-            public CanvasCalendarWheelFilter(Form1 owner)
-            {
-                this.owner = owner;
-            }
-
-            /// <summary>Обрабатывает WM_MOUSEWHEEL только над календарём активного окна.</summary>
-            public bool PreFilterMessage(ref Message message)
-            {
-                return owner.ProcessCanvasCalendarWheel(ref message);
-            }
-        }
-
-        /// <summary>Перенаправляет колесо над сеткой, датами и исполнителями в одну ось прокрутки.</summary>
-        private bool ProcessCanvasCalendarWheel(ref Message message)
-        {
-            const int wmMouseWheel = 0x020A;
-            if (message.Msg != wmMouseWheel || IsDisposed || !Visible ||
-                Form.ActiveForm != this || !plMain.Visible ||
-                (canvasPilotTaskMenu != null && canvasPilotTaskMenu.Visible))
-                return false;
-
-            Point position = Control.MousePosition;
-            if (!plMain.RectangleToScreen(plMain.ClientRectangle).Contains(position) &&
-                !plForDate.RectangleToScreen(plForDate.ClientRectangle).Contains(position) &&
-                !plPersonButton.RectangleToScreen(plPersonButton.ClientRectangle).Contains(position))
-                return false;
-
-            int delta = unchecked((short)((message.WParam.ToInt64() >> 16) & 0xFFFF));
-            ScrollCanvasCalendarWheel(delta, (Control.ModifierKeys & Keys.Shift) == Keys.Shift);
-            return true;
-        }
-
         /// <summary>Прокручивает по рабочим датам, а с Shift — по строкам исполнителей.</summary>
         /// <param name="delta">Дельта сообщения колеса мыши.</param>
         /// <param name="vertical">Вертикальная прокрутка при удержании Shift.</param>
         private void ScrollCanvasCalendarWheel(int delta, bool vertical)
         {
-            const int wheelDelta = 120;
-            const int columnsPerNotch = 3;
-            const int rowsPerNotch = 3;
-            int accumulated = (vertical ? canvasPilotVerticalWheelRemainder :
-                canvasPilotHorizontalWheelRemainder) + delta;
-            int notches = accumulated / wheelDelta;
-            if (vertical)
-                canvasPilotVerticalWheelRemainder = accumulated % wheelDelta;
-            else
-                canvasPilotHorizontalWheelRemainder = accumulated % wheelDelta;
-            if (notches == 0)
+            int steps = vertical ? CalendarCanvas.WheelSteps(delta, ref canvasPilotVerticalWheelRemainder) :
+                CalendarCanvas.WheelSteps(delta, ref canvasPilotHorizontalWheelRemainder);
+            if (steps == 0)
                 return;
 
             int previousX = plMain.HorizontalScroll.Value;
@@ -4608,10 +4366,9 @@ namespace time_schedule
             if (!axis.Visible)
                 return;
             int limit = Math.Max(axis.Minimum, axis.Maximum - axis.LargeChange + 1);
-            int unit = vertical ? Constants.ROW_HIGHT * rowsPerNotch :
-                Constants.COLUMN_WITH * columnsPerNotch;
+            int unit = vertical ? Constants.ROW_HIGHT : Constants.COLUMN_WITH;
             int next = (int)Math.Max(axis.Minimum,
-                Math.Min((long)limit, (long)axis.Value - (long)notches * unit));
+                Math.Min((long)limit, (long)axis.Value - (long)steps * unit));
             if (next == axis.Value)
                 return;
 

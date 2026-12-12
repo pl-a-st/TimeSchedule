@@ -48,6 +48,7 @@
             this.создатьToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.задачиToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.importExcelMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.templateProjectMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.menuPersons = new System.Windows.Forms.ToolStripMenuItem();
             this.нерабочиеДниToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.восстановлениеЗадачToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -178,6 +179,7 @@
             this.проектToolStripMenuItem,
             this.задачиToolStripMenuItem,
             this.importExcelMenuItem,
+            this.templateProjectMenuItem,
             this.menuPersons,
             this.нерабочиеДниToolStripMenuItem,
             this.восстановлениеЗадачToolStripMenuItem,
@@ -244,6 +246,10 @@
             this.importExcelMenuItem.Text = "Импорт задач из Excel";
             this.importExcelMenuItem.Visible = false;
             this.importExcelMenuItem.Click += new System.EventHandler(this.ImportExcel_Click);
+            this.templateProjectMenuItem.Name = "templateProjectMenuItem";
+            this.templateProjectMenuItem.Text = "Создать проект по шаблону";
+            this.templateProjectMenuItem.Visible = false;
+            this.templateProjectMenuItem.Click += new System.EventHandler(this.TemplateProject_Click);
             // 
             // menuPersons
             // 
@@ -540,6 +546,8 @@
         private System.Windows.Forms.ToolStripMenuItem задачиToolStripMenuItem;
         /// <summary>Импорт новых задач, доступный администратору.</summary>
         private System.Windows.Forms.ToolStripMenuItem importExcelMenuItem;
+        /// <summary>Создание проекта по переносимому шаблону.</summary>
+        private System.Windows.Forms.ToolStripMenuItem templateProjectMenuItem;
         private System.Windows.Forms.ToolStripMenuItem toolStripMenuItem2;
         private System.Windows.Forms.ToolStripMenuItem adminToolStripMenuItem;
         private System.Windows.Forms.Timer timer1;

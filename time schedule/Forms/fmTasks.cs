@@ -40,6 +40,14 @@ namespace time_schedule
         /// <summary>Задачи исходного отбора, без временно добавленных зависимых строк.</summary>
         private HashSet<long> listedNumbers = new HashSet<long>();
 
+        /// <summary>Подбирает начальный размер списка по восстановленной раскладке и загруженным задачам.</summary>
+        /// <param name="e">Данные события первого показа.</param>
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            table?.FitInitialWindow(this);
+        }
+
         /// <summary>Подключает общую таблицу к штатному календарю.</summary>
         public fmTasks(Form1 form1Delegat)
         {
