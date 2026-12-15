@@ -172,6 +172,16 @@ namespace time_schedule
             if (control.ContextMenuStrip != null) ApplyMenu(control.ContextMenuStrip, palette);
         }
 
+        /// <summary>Показывает динамически созданное меню с палитрой исходного контрола.</summary>
+        /// <param name="menu">Меню со всеми актуальными пунктами.</param>
+        /// <param name="source">Контрол, открывающий меню.</param>
+        /// <param name="location">Позиция относительно контрола.</param>
+        internal static void ShowContextMenu(ContextMenuStrip menu, Control source, Point location)
+        {
+            ApplyMenu(menu, ThemeManager.PaletteFor(source));
+            menu.Show(source, location);
+        }
+
         /// <summary>Применяет существующий рендерер главного меню без изменения отступов и структуры пунктов.</summary>
         /// <param name="strip">Строка или выпадающее меню.</param>
         /// <param name="palette">Цвета текущей темы.</param>

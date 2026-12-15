@@ -153,13 +153,31 @@ namespace time_schedule
         }
 
         /// <summary>Общая подсказка полосы календаря; черновые и реальные номера различаются.</summary>
-        internal static string TaskHint(Task task, bool draft = false)
+        /// <param name="task">Задача полосы календаря.</param>
+        /// <param name="draft">Указывает на временный номер шаблона.</param>
+        /// <param name="predecessorNames">Наименования предшественников из полного снимка проекта.</param>
+        internal static string TaskHint(Task task, bool draft = false, IReadOnlyDictionary<long, string> predecessorNames = null)
         {
             string number = (draft ? "Черновик №" : "№") + Math.Abs(task.Number);
-            string previous = task.TaskNumberAfter != 0 ? "После №" + Math.Abs(task.TaskNumberAfter) : "";
+            string previous = task.Predecessors.Count == 0 ? "" : "\nПредшественники (" +
+                TaskMetadata.DependencyLabel(task.DependencyMode) + "):\n" +
+                string.Join("\n", task.Predecessors.Select(n => "№" + Math.Abs(n) +
+                    (predecessorNames != null && predecessorNames.TryGetValue(n, out string name) ? " — " + name : "")));
+            string tags = task.Tags.Count == 0 ? "" : "\nТеги: " + string.Join("; ", task.Tags);
+            string comment = string.IsNullOrEmpty(task.Comment) ? "" : "\nКомментарий:\n" + task.Comment;
             return number + "\n" + task.Name + "\nдо " + task.DateFinish.ToShortDateString() + "\nСтатус: " +
-                ((TaskStatusRus)(int)task.Status).ToString().Replace("_", " ") + "\n" + previous;
+                ((TaskStatusRus)(int)task.Status).ToString().Replace("_", " ") + previous + tags + comment;
         }
+
+        /// <summary>Формирует подпись по текущей личной настройке без изменения наименования задачи.</summary>
+        internal static string TaskCaption(Task task) => TaskCaption(task, CalendarDisplayPreferences.ShowMainTag);
+
+        /// <summary>Сохраняет признак комментария и добавляет только первый (основной) тег при включённом режиме.</summary>
+        /// <param name="task">Отображаемая задача.</param>
+        /// <param name="showMainTag">Включение префикса только в представлении.</param>
+        internal static string TaskCaption(Task task, bool showMainTag) =>
+            (string.IsNullOrEmpty(task.Comment) ? "" : "✎ ") +
+            (showMainTag ? TaskMetadata.NameWithMainTag(task.Name, task.Tags) : task.Name ?? string.Empty);
 
         /// <summary>Оформляет штатную ячейку шкалы дат без изменения её размеров.</summary>
         internal static void ApplyDateTheme(DateTextBox date, Font font, ThemePalette palette)

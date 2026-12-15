@@ -23,6 +23,7 @@ namespace time_schedule
             bool showTaskNumber = nUpDnTaskNumber.Visible;
             ThemeControlStyler.EnsureInputFrames(this);
             ThemeControlStyler.GetVisualControl(nUpDnTaskNumber).Visible = showTaskNumber;
+            ThemeControlStyler.GetVisualControl(nUpDnPreviousTask).Visible = false;
             ThemeControlStyler.EnsureInputSkins(this);
             AlignProjectField();
         }
@@ -63,6 +64,7 @@ namespace time_schedule
             editorThemeFont = (Font)Control.DefaultFont.Clone();
             ThemeControlStyler.EnableComboList(cmBxPerson);
             ThemeControlStyler.EnableComboList(cmBxTaskStatus);
+            ThemeControlStyler.EnableComboList(dependencyMode);
             ThemeManager.Changed += EditorThemeChanged;
             FormClosed += EditorThemeClosed;
             Disposed += EditorThemeDisposed;

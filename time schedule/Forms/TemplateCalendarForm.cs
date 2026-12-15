@@ -248,8 +248,15 @@ namespace time_schedule
         private bool VisibleProject(string path) => !showExisting.Checked || filter == null || filter.Matches(path);
 
         /// <summary>Создает независимую штатную модель задачи для общей геометрии, не обращаясь к Program.</summary>
-        private static Task Model(TemplatePlanRow r) => new Task(TaskStatus.New, r.Task.Name, r.Task.Person, r.Task.Id, 0,
-            r.Start, r.Finish, (r.Finish - r.Start).Days + 1, r.Task.Days, Color.FromArgb(r.Task.Argb), r.Task.Priority);
+        private static Task Model(TemplatePlanRow r)
+        {
+            var task = new Task(TaskStatus.New, r.Task.Name, r.Task.Person, r.Task.Id, 0,
+                r.Start, r.Finish, (r.Finish - r.Start).Days + 1, r.Task.Days, Color.FromArgb(r.Task.Argb), r.Task.Priority);
+            task.SetTags(r.Task.Tags);
+            task.SetComment(r.Task.Comment);
+            task.SetPredecessors(r.Task.Previous, r.Task.Mode);
+            return task;
+        }
 
         /// <summary>Пересчитывает рабочие колонки и размещение пересекающихся полос по исполнителям.</summary>
         private void Rebuild()
@@ -519,9 +526,10 @@ namespace time_schedule
                     yield return new CalendarLink { From = id, To = row.Task.Id, FromText = Describe(current[id]), ToText = Describe(row) };
             if (!showExisting.Checked) yield break;
             var old = existing.ToDictionary(t => t.Number);
-            foreach (var t in existing.Where(t => t.TaskNumberAfter != 0 && old.ContainsKey(t.TaskNumberAfter)))
-                yield return new CalendarLink { From = -t.TaskNumberAfter, To = -t.Number,
-                    FromText = Describe(old[t.TaskNumberAfter]), ToText = Describe(t) };
+            foreach (var t in existing)
+                foreach (long parent in t.Predecessors.Where(old.ContainsKey))
+                    yield return new CalendarLink { From = -parent, To = -t.Number,
+                        FromText = Describe(old[parent]), ToText = Describe(t) };
         }
         /// <summary>Понятная диагностика скрытых концов связи.</summary>
         private static string Describe(TemplatePlanRow r) => r.Task.Name + " — " + r.ProjectPaths;
@@ -602,7 +610,7 @@ namespace time_schedule
                 if (row.Start != date)
                 {
                     row.Start = date; row.Finish = TemplateSchedule.Shift(date, row.Task.Days - 1, settings);
-                    if (draftOwner.project) { row.Task.Previous.Clear(); row.Task.Placement = TemplatePlacement.Automatic; row.Task.Offset = 0; }
+                    if (draftOwner.project && row.Task.Mode != TaskDependencyMode.Soft) { row.Task.Previous.Clear(); row.Task.Placement = TemplatePlacement.Automatic; row.Task.Offset = 0; }
                 }
                 row.Task.Person = lane.Item1;
             }
@@ -648,8 +656,13 @@ namespace time_schedule
         }
 
         /// <summary>Копирует существующую задачу для раскладки, не изменяя показанный снимок.</summary>
-        private static Task CloneTask(Task t) => new Task(t.Status, t.Name, t.PersonFamaly, t.Number, t.TaskNumberAfter,
-            t.DateStart, t.DateFinish, t.CountDays, t.CountWorkingDays, t.Color, t.Priority);
+        private static Task CloneTask(Task t)
+        {
+            var copy = new Task(t.Status, t.Name, t.PersonFamaly, t.Number, t.TaskNumberAfter,
+                t.DateStart, t.DateFinish, t.CountDays, t.CountWorkingDays, t.Color, t.Priority);
+            copy.CopyMetadataFrom(t, true);
+            return copy;
+        }
 
         /// <summary>Отменяет временную раскладку при Escape или потере захвата.</summary>
         private void CancelDrag()

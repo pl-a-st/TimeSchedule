@@ -45,7 +45,8 @@ namespace time_schedule
             }
             if (field == (int)TaskField.Number && import && targets.Length == 1 && staged.Count == 1)
                 RemapNumber(items, targets[0], staged, value);
-            if (staged.Count > 0 && (field == (int)TaskField.Start || field == (int)TaskField.Finish || field == (int)TaskField.Days))
+            if (staged.Count > 0 && (field == (int)TaskField.Start || field == (int)TaskField.Finish || field == (int)TaskField.Days ||
+                field == (int)TaskField.Previous || field == (int)TaskField.Dependency))
                 Cascade(items, staged, import, snapshot, settings);
             var existing = new HashSet<TaskTableRow>(items);
             if (visible != null && staged.Keys.Any(r => existing.Contains(r) && !visible.Contains(r)))
@@ -80,11 +81,11 @@ namespace time_schedule
         {
             long oldId = Id(row.Input[0]), newId = Id(value);
             if (oldId <= 0 || newId <= 0 || items.Any(r => r != row && Id(r.Input[0]) == oldId)) return;
-            foreach (var other in items.Where(r => Id(r.Input[6]) == oldId))
+            foreach (var other in items.Where(r => DraftParents(r.Input[6]).Contains(oldId)))
             {
                 string[] v;
                 if (!staged.TryGetValue(other, out v)) staged.Add(other, v = (string[])other.Input.Clone());
-                v[6] = value;
+                v[6] = TaskMetadata.PredecessorText(DraftParents(v[6]).Select(id => id == oldId ? newId : id));
             }
         }
 
@@ -210,55 +211,148 @@ namespace time_schedule
         private static void Cascade(IList<TaskTableRow> items, Dictionary<TaskTableRow, string[]> staged,
             bool import, ListTasks snapshot, BatchSettings settings)
         {
-            var known = items.Where(r => !import || r.Checked).GroupBy(r => Id(r.Input[0]))
+            if (!import)
+            {
+                CascadeList(items, staged, snapshot, settings);
+                return;
+            }
+            var known = items.Where(r => r.Checked).GroupBy(r => Id(r.Input[0]))
                 .Where(g => g.Key > 0 && g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
-            var outside = import ? new Dictionary<long, Task>() :
-                snapshot.Tasks.Where(t => !known.ContainsKey(t.Number)).ToDictionary(t => t.Number);
-            var oldTasks = import && snapshot != null && known.Values.Any(r => r.Input[6] == null)
-                ? snapshot.Tasks.ToDictionary(t => t.Number) : new Dictionary<long, Task>();
-            var parents = known.ToDictionary(p => p.Key, p => PreviousForCascade(p.Value, known, oldTasks, import));
-            foreach (var pair in outside) parents.Add(pair.Key, pair.Value.TaskNumberAfter);
-            var children = parents.Where(p => parents.ContainsKey(p.Value)).ToLookup(p => p.Value, p => p.Key);
-            var queue = new Queue<long>(parents.Where(p => !parents.ContainsKey(p.Value)).Select(p => p.Key));
-            var finished = new Dictionary<long, DateTime>();
-            var visited = new HashSet<long>();
+            var oldTasks = snapshot == null ? new Dictionary<long, Task>() : snapshot.Tasks.ToDictionary(t => t.Number);
+            var parents = known.ToDictionary(p => p.Key, p => ImportParents(p.Value, known, oldTasks));
+            // Используем staged при изменении ссылок в редакторе, а не их предыдущий текст.
+            foreach (var p in known.Where(p => staged.ContainsKey(p.Value)))
+                if (staged[p.Value][6] != p.Value.Input[6]) parents[p.Key] = DraftParents(staged[p.Value][6]);
+            var incoming = parents.ToDictionary(p => p.Key, p => p.Value.Count(known.ContainsKey));
+            var children = parents.SelectMany(p => p.Value.Where(known.ContainsKey).Select(id => new { Parent = id, Child = p.Key }))
+                .ToLookup(x => x.Parent, x => x.Child);
+            var queue = new Queue<long>(incoming.Where(p => p.Value == 0).Select(p => p.Key));
+            var changed = new HashSet<long>();
             while (queue.Count > 0)
             {
-                long id = queue.Dequeue(); visited.Add(id);
-                TaskTableRow row; known.TryGetValue(id, out row);
-                DateTime parentFinish;
-                if (finished.TryGetValue(parents[id], out parentFinish))
+                long id = queue.Dequeue();
+                TaskTableRow row = known[id];
+                bool editedLink = staged.TryGetValue(row, out string[] draft) &&
+                    (draft[6] != row.Input[6] || draft[(int)TaskField.Dependency] != row.Input[(int)TaskField.Dependency]);
+                if (editedLink || parents[id].Any(changed.Contains))
                 {
-                    if (row == null) row = TaskTableRow.FromTask(outside[id]);
-                    ShiftChild(row, staged, parentFinish, settings, import);
+                    var finishes = new List<DateTime>();
+                    foreach (long parent in parents[id].Where(known.ContainsKey))
+                    {
+                        var parentRow = known[parent];
+                        var values = staged.TryGetValue(parentRow, out string[] candidate) ? candidate : EffectiveDates(parentRow);
+                        if (TaskColumnCriterion.TryDate(values[3], out DateTime finish)) finishes.Add(finish);
+                    }
+                    if (finishes.Count != 0)
+                    {
+                        string mode = (draft ?? row.Input)[(int)TaskField.Dependency];
+                        TaskDependencyMode dependency = string.IsNullOrWhiteSpace(mode)
+                            ? (oldTasks.TryGetValue(id, out Task old) && old.Name == (row.Input[1] ?? "").Trim()
+                                ? old.DependencyMode : row.ImportAllPredecessors ? TaskDependencyMode.Soft : TaskDependencyMode.Hard)
+                            : TaskMetadata.ParseDependency(mode);
+                        ShiftChild(row, staged, finishes.Max(), settings, true, dependency);
+                    }
                 }
-                string[] v;
-                if (row != null && staged.TryGetValue(row, out v) &&
-                    (import ? EffectiveDates(row)[3] : row.Input[3]) != v[3] &&
-                    TaskColumnCriterion.TryDate(v[3], out DateTime updatedFinish))
-                    finished[id] = updatedFinish;
-                foreach (long child in children[id]) queue.Enqueue(child);
+                if (staged.TryGetValue(row, out string[] v) && EffectiveDates(row)[3] != v[3]) changed.Add(id);
+                foreach (long child in children[id]) if (--incoming[child] == 0) queue.Enqueue(child);
             }
-            if (known.Any(p => !visited.Contains(p.Key) && staged.ContainsKey(p.Value)))
+            if (known.Any(p => incoming[p.Key] > 0 && staged.ContainsKey(p.Value)))
                 throw new InvalidDataException("Пересчёт невозможен: в цепочке задач есть циклическая зависимость.");
         }
 
-        /// <summary>Сохранённая связь без колонки Excel относится только к совпавшим задачам базы, не к временным ключам книги.</summary>
-        /// <param name="row">Редактируемая строка.</param>
-        /// <param name="known">Однозначные строки текущего пакета.</param>
-        /// <param name="oldTasks">Согласованный снимок базы.</param>
-        /// <param name="import">Режим временных ключей.</param>
-        private static long PreviousForCascade(TaskTableRow row, Dictionary<long, TaskTableRow> known,
-            Dictionary<long, Task> oldTasks, bool import)
+        /// <summary>Применяет общий граф к черновикам списка, сохраняя резерв нежёстких связей и полные списки предшественников.</summary>
+        /// <param name="items">Все строки окна, включая скрытые.</param>
+        /// <param name="staged">Подтверждённое изменение в независимом черновике.</param>
+        /// <param name="snapshot">Полный исходный снимок проекта.</param>
+        /// <param name="settings">Календарь проекта.</param>
+        private static void CascadeList(IList<TaskTableRow> items, Dictionary<TaskTableRow, string[]> staged,
+            ListTasks snapshot, BatchSettings settings)
         {
-            if (!import || row.Input[6] != null) return Id(row.Input[6]);
+            var rows = items.ToDictionary(r => r.Original.Number);
+            var models = new Dictionary<long, Task>();
+            var originals = snapshot.Tasks.ToDictionary(t => t.Number);
+            foreach (Task original in snapshot.Tasks)
+            {
+                rows.TryGetValue(original.Number, out TaskTableRow row);
+                string[] v = row == null ? null : staged.TryGetValue(row, out string[] draft) ? draft : row.Input;
+                bool datesUnchanged = v == null || v[2] == TaskTableRow.DateText(original.DateStart) &&
+                    v[3] == TaskTableRow.DateText(original.DateFinish) && Id(v[4]) == original.CountWorkingDays;
+                DateTime start = datesUnchanged ? original.DateStart : Date(v[2]);
+                DateTime finish = datesUnchanged ? original.DateFinish : Date(v[3]);
+                if (!datesUnchanged && start > finish) throw new InvalidDataException("Начало задачи позже окончания: № " + original.Number);
+                long[] previous = v == null ? original.Predecessors.ToArray() : TaskMetadata.ParsePredecessors(v[6]);
+                var task = new Task(original.Status, original.Name, original.PersonFamaly, original.Number,
+                    previous.FirstOrDefault(), start, finish, datesUnchanged ? original.CountDays : (finish - start).Days + 1,
+                    datesUnchanged ? original.CountWorkingDays : Id(v[4]), original.Color, original.Priority);
+                task.CopyMetadataFrom(original, true);
+                TaskDependencyMode dependency = original.Predecessors.SequenceEqual(previous) ? original.DependencyMode :
+                    original.Predecessors.Count > 0 && original.DependencyMode != TaskDependencyMode.Unspecified
+                        ? original.DependencyMode : TaskDependencyMode.Soft;
+                if (v != null && v[(int)TaskField.Dependency] != TaskMetadata.DependencyLabel(original.DependencyMode, original.Predecessors.Count > 0))
+                    dependency = TaskMetadata.ParseDependency(v[(int)TaskField.Dependency]);
+                if (!task.Predecessors.SequenceEqual(previous) || previous.Length > 0 && task.DependencyMode != dependency)
+                    task.SetPredecessors(previous, dependency);
+                models.Add(task.Number, task);
+            }
+            foreach (Task t in models.Values.Where(t => t.DependencyMode == TaskDependencyMode.Unspecified && t.Predecessors.Count > 0))
+            {
+                if (t.Predecessors.Any(n => !models.ContainsKey(n))) continue;
+                Task old = originals[t.Number];
+                bool sameLinks = old.Predecessors.SequenceEqual(t.Predecessors);
+                DateTime finish = sameLinks ? t.Predecessors.Max(n => originals[n].DateFinish) :
+                    t.Predecessors.Max(n => models[n].DateFinish);
+                if (finish >= DateTimePicker.MaximumDateTime.Date) continue;
+                DateTime earliest = TaskMetadata.FirstWorkingAfter(finish, settings.Holidays);
+                DateTime start = sameLinks ? old.DateStart : t.DateStart;
+                if (start >= earliest) t.SetPredecessors(t.Predecessors, start == earliest ? TaskDependencyMode.Hard : TaskDependencyMode.Soft);
+            }
+            var roots = staged.Keys.Select(r => r.Original.Number).ToArray();
+            var graph = TaskDependencyGraph.ForDateChanges(models.Values, roots);
+            foreach (long number in roots)
+            {
+                Task root = models[number];
+                if (root.Predecessors.Count == 0 || originals[number].Predecessors.SequenceEqual(root.Predecessors) &&
+                    originals[number].DependencyMode == root.DependencyMode) continue;
+                DateTime earliest = graph.EarliestStart(root, settings.Holidays);
+                if (root.DependencyMode == TaskDependencyMode.Hard || root.DateStart < earliest)
+                {
+                    DateTime finish = TaskDependencyGraph.FinishForDuration(earliest, root.CountWorkingDays, settings.Holidays);
+                    root.ApplyVerifiedDateRange(earliest, finish, root.CountWorkingDays);
+                    var v = staged[rows[number]];
+                    v[2] = TaskTableRow.DateText(earliest); v[3] = TaskTableRow.DateText(finish);
+                }
+            }
+            foreach (TaskDependencyDateChange change in graph.Calculate(roots, settings.Holidays))
+            {
+                if (!rows.TryGetValue(change.Number, out TaskTableRow row))
+                    row = TaskTableRow.FromTask(originals[change.Number]);
+                string[] v = staged.TryGetValue(row, out string[] existing) ? existing : (string[])row.Input.Clone();
+                v[2] = TaskTableRow.DateText(change.Start); v[3] = TaskTableRow.DateText(change.Finish);
+                v[4] = change.WorkingDays.ToString(CultureInfo.InvariantCulture);
+                staged[row] = v;
+            }
+        }
+
+        /// <summary>Разбирает корректные ссылки черновика, оставляя диагностику ошибочных ячеек предпросмотру.</summary>
+        private static long[] DraftParents(string text)
+        {
+            try { return TaskMetadata.ParsePredecessors(text); }
+            catch (InvalidDataException) { return Array.Empty<long>(); }
+        }
+
+        /// <summary>Связи без назначения Excel относятся к совпавшим задачам базы, а не к временным ключам книги.</summary>
+        /// <param name="row">Строка текущего импорта.</param>
+        /// <param name="known">Однозначные включенные временные номера.</param>
+        /// <param name="oldTasks">Актуальные задачи базы для сохраненных связей.</param>
+        private static long[] ImportParents(TaskTableRow row, Dictionary<long, TaskTableRow> known, Dictionary<long, Task> oldTasks)
+        {
+            if (row.Input[6] != null) return DraftParents(row.Input[6]);
             if (oldTasks.TryGetValue(Id(row.Input[0]), out Task old) &&
-                string.Equals(old.Name, (row.Input[1] ?? "").Trim(), StringComparison.Ordinal) &&
-                known.TryGetValue(old.TaskNumberAfter, out TaskTableRow parent) &&
-                oldTasks.TryGetValue(old.TaskNumberAfter, out Task oldParent) &&
-                string.Equals(oldParent.Name, (parent.Input[1] ?? "").Trim(), StringComparison.Ordinal))
-                return old.TaskNumberAfter;
-            return 0;
+                string.Equals(old.Name, (row.Input[1] ?? "").Trim(), StringComparison.Ordinal))
+                return old.Predecessors.Where(id => known.TryGetValue(id, out TaskTableRow parent) &&
+                    oldTasks.TryGetValue(id, out Task oldParent) &&
+                    string.Equals(oldParent.Name, (parent.Input[1] ?? "").Trim(), StringComparison.Ordinal)).ToArray();
+            return Array.Empty<long>();
         }
 
         /// <summary>Переносит потомка согласно штатному календарю, сохраняя его длительность.</summary>
@@ -267,15 +361,18 @@ namespace time_schedule
         /// <param name="parentFinish">Новое окончание родителя.</param>
         /// <param name="settings">Рабочий календарь.</param>
         /// <param name="import">Неполный импорт оставляет неподготовленного потомка для ручного заполнения.</param>
+        /// <param name="mode">Мягкая связь сохраняет допустимое начало.</param>
         private static void ShiftChild(TaskTableRow row, Dictionary<TaskTableRow, string[]> staged,
-            DateTime parentFinish, BatchSettings settings, bool import)
+            DateTime parentFinish, BatchSettings settings, bool import, TaskDependencyMode mode)
         {
             string[] v;
             if (!staged.TryGetValue(row, out v)) v = import ? EffectiveDates(row) : (string[])row.Input.Clone();
             string days;
             try { days = Duration(v, settings); }
             catch (InvalidDataException) when (import) { return; }
-            var date = BatchTaskCreation.EarliestSuccessor(parentFinish, settings.Holidays);
+            var date = TaskMetadata.FirstWorkingAfter(parentFinish, settings.Holidays);
+            if (mode == TaskDependencyMode.Soft && TaskColumnCriterion.TryDate(v[2], out DateTime currentStart) && currentStart > date)
+                date = currentStart;
             if (date > DateTimePicker.MaximumDateTime) throw new InvalidDataException("Дата связанной задачи выходит за допустимый диапазон.");
             string start = TaskTableRow.DateText(date);
             v[3] = TaskTableBatch.FinishForDays(start, days, settings);

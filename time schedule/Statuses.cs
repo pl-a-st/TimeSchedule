@@ -15,7 +15,8 @@ namespace time_schedule {
          public enum WorkWithProject {
             ProgramStarted,
             LoadProject,
-            NewProject
+            NewProject,
+            LoadDirectory
         }
         public enum LoadingStatus {
             Loaded,

@@ -27,10 +27,15 @@ namespace time_schedule
         public TemplateSourceForm() { InitializeComponent(); }
 
         /// <summary>Заполняет таблицу независимым набором исходных задач.</summary>
-        internal TemplateSourceForm(List<Task> matched, string path, TreeProjects tree) : this()
+        /// <param name="matched">Задачи ветви для включения в шаблон.</param>
+        /// <param name="path">Путь выбранной ветви.</param>
+        /// <param name="tree">Справочник проектов.</param>
+        /// <param name="allTasks">Полный снимок проекта для фильтра предшественников.</param>
+        internal TemplateSourceForm(List<Task> matched, string path, TreeProjects tree, IEnumerable<Task> allTasks) : this()
         {
             table = new TaskTableControl { Dock = DockStyle.Fill, ProjectTree = tree };
             table.Configure(false, false); tableHost.Controls.Add(table);
+            table.PredecessorFilterSource = () => allTasks.Select(TaskTableRow.FromTask);
             Action fill = () => table.SetItems(matched.Where(t => children.Checked ||
                 TaskProjectPaths.Parse(TaskProjectPaths.Format(t.GetTreeProjects())).Any(p =>
                     TaskProjectPaths.Parse(path).Any(q => p.SequenceEqual(q))))

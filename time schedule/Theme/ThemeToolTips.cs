@@ -130,15 +130,44 @@ namespace time_schedule
             tip.Show(title + "\r\n" + body, owner, location);
         }
 
-        /// <summary>Рассчитывает размер справки по фактическому шрифту и ограниченной ширине.</summary>
+        /// <summary>Одинаковые параметры для расчёта и отрисовки каждого абзаца.</summary>
+        private const TextFormatFlags HelpTextFlags = TextFormatFlags.Left | TextFormatFlags.Top |
+            TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+
+        /// <summary>Разделяет справку на абзацы, сохраняя пустые строки как интервалы.</summary>
+        private static string[] HelpParagraphs(string text) => (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+
+        /// <summary>Измеряет тот же абзац и шрифт, которые используются при отрисовке; учитывает запас по высоте.</summary>
+        /// <param name="graphics">Контекст соответствующего экрана.</param>
+        /// <param name="text">Один абзац либо пустой разделитель.</param>
+        /// <param name="font">Фактический шрифт заголовка или текста.</param>
+        /// <param name="width">Доступная ширина в пикселях.</param>
+        private static int HelpTextHeight(Graphics graphics, string text, Font font, int width)
+        {
+            if (string.IsNullOrEmpty(text)) return Math.Max(4, font.Height / 2);
+            return Math.Max(font.Height, TextRenderer.MeasureText(graphics, text, font, new Size(width, 10000), HelpTextFlags).Height) + 2;
+        }
+
+        /// <summary>Рассчитывает размер справки по высоте заголовка и каждого абзаца в фактическом шрифте владельца.</summary>
         private static void SizeHelp(object sender, PopupEventArgs e)
         {
             if (!help.TryGetValue((ToolTip)sender, out HelpContent content)) return;
             Font font = e.AssociatedControl.Font;
             int width = Math.Max(240, Math.Min(420, Screen.FromControl(e.AssociatedControl).WorkingArea.Width - 48));
-            int height = TextRenderer.MeasureText(content.Text, font, new Size(width - 24, 10000),
-                TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl).Height;
-            e.ToolTipSize = new Size(width, height + font.Height + 38);
+            try
+            {
+                using (var graphics = e.AssociatedControl.CreateGraphics())
+                using (var titleFont = new Font(font, FontStyle.Bold))
+                {
+                    int innerWidth = width - 32;
+                    int height = 34 + HelpTextHeight(graphics, "ⓘ  " + content.Title, titleFont, innerWidth);
+                    foreach (string paragraph in HelpParagraphs(content.Text))
+                        height += HelpTextHeight(graphics, paragraph, font, innerWidth);
+                    e.ToolTipSize = new Size(width, height);
+                }
+            }
+            catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException)
+            { System.Diagnostics.Trace.TraceWarning("Размер справочной подсказки: " + ex); e.Cancel = true; }
         }
 
         /// <summary>Рисует заголовок, разделитель и многострочный текст в палитре владельца.</summary>
@@ -149,20 +178,29 @@ namespace time_schedule
             try
             {
                 using (var fill = new SolidBrush(palette.Surface)) e.Graphics.FillRectangle(fill, e.Bounds);
+                Font font = e.AssociatedControl.Font;
+                int width = Math.Max(1, e.Bounds.Width - 24);
+                int x = e.Bounds.Left + 12, y = e.Bounds.Top + 8;
+                using (var titleFont = new Font(font, FontStyle.Bold))
+                {
+                    string title = "ⓘ  " + content.Title;
+                    int height = HelpTextHeight(e.Graphics, title, titleFont, width);
+                    TextRenderer.DrawText(e.Graphics, title, titleFont, new Rectangle(x, y, width, height), palette.Text, HelpTextFlags);
+                    y += height + 5;
+                }
                 using (var border = new Pen(palette.Grid))
                 {
                     e.Graphics.DrawRectangle(border, e.Bounds.X, e.Bounds.Y, e.Bounds.Width - 1, e.Bounds.Height - 1);
-                    int y = e.Bounds.Top + e.Font.Height + 16;
-                    e.Graphics.DrawLine(border, e.Bounds.Left + 12, y, e.Bounds.Right - 12, y);
+                    e.Graphics.DrawLine(border, x, y, e.Bounds.Right - 12, y);
                 }
-                using (var font = new Font(e.Font, FontStyle.Bold))
-                    TextRenderer.DrawText(e.Graphics, "ⓘ  " + content.Title, font,
-                        new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + 8, e.Bounds.Width - 24, e.Font.Height + 4),
-                        palette.Text, TextFormatFlags.Left | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis);
-                TextRenderer.DrawText(e.Graphics, content.Text, e.Font,
-                    new Rectangle(e.Bounds.Left + 12, e.Bounds.Top + e.Font.Height + 23, e.Bounds.Width - 24,
-                        Math.Max(1, e.Bounds.Height - e.Font.Height - 30)), palette.Text,
-                    TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
+                y += 7;
+                foreach (string paragraph in HelpParagraphs(content.Text))
+                {
+                    int height = HelpTextHeight(e.Graphics, paragraph, font, width);
+                    if (paragraph.Length > 0)
+                        TextRenderer.DrawText(e.Graphics, paragraph, font, new Rectangle(x, y, width, height), palette.Text, HelpTextFlags);
+                    y += height;
+                }
             }
             catch (Exception ex) when (ex is ExternalException || ex is ArgumentException || ex is InvalidOperationException)
             { System.Diagnostics.Trace.TraceWarning("Справочная подсказка: " + ex); DrawTip(sender, e); }

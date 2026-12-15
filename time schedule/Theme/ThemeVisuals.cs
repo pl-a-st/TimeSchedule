@@ -387,7 +387,7 @@ namespace time_schedule
             bool overdue = IsTaskOverdue(task);
             Rectangle textBounds = overdue ? TaskOverdueTextBounds(band, font, markStart, markEnd) : band;
             if (textBounds.Width > 0)
-                TextRenderer.DrawText(graphics, task.Name ?? string.Empty, font, textBounds, TaskTextColor(task),
+                TextRenderer.DrawText(graphics, CalendarCanvas.TaskCaption(task), font, textBounds, TaskTextColor(task),
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (overdue) DrawTaskOverdueMarkers(graphics, band, font, markStart, markEnd);

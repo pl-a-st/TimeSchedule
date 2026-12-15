@@ -45,7 +45,8 @@ namespace time_schedule
         /// </summary>
         public static bool HasTaskData(string file)
         {
-            return Directory.Exists(CompactTaskStore.StoreDirectory(file)) || File.Exists(file);
+            return Directory.Exists(CompactTaskStore.StoreDirectory(file)) || File.Exists(file) ||
+                File.Exists(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)), Constants.TASKS));
         }
 
         /// <summary>Определяет принадлежность файла к основному списку задач.</summary>
@@ -141,8 +142,48 @@ namespace time_schedule
             return result;
         }
 
+        /// <summary>Читает только общий справочник тегов текущего проекта под штатной блокировкой.</summary>
+        /// <param name="file">Абсолютный путь файла задач.</param>
+        internal static string[] ReadTagCatalog(string file)
+        {
+            using (Acquire(file)) return CompactTaskStore.ReadTagCatalogLocked(file);
+        }
+
+        /// <summary>Публикует подтверждённое переименование или удаление общего тега атомарно.</summary>
+        /// <param name="file">Файл задач конкретного проекта.</param>
+        /// <param name="before">Снимок, по которому пользователь подтвердил число назначений.</param>
+        /// <param name="oldTag">Старая запись справочника.</param>
+        /// <param name="newTag">Новое имя либо null для удаления.</param>
+        internal static ListTasks ChangeTagCatalog(string file, ListTasks before, string oldTag, string newTag)
+        {
+            var affected = before.Tasks.Where(t => t.Tags.Contains(oldTag, StringComparer.OrdinalIgnoreCase))
+                .ToDictionary(t => t.Number, t => Fingerprint(t));
+            return Update(file, current =>
+            {
+                if (!current.TagCatalog.Contains(oldTag, StringComparer.OrdinalIgnoreCase) ||
+                    !before.TagCatalog.SequenceEqual(current.TagCatalog))
+                    throw new TaskConflictException("Справочник изменился. Повторите операцию.");
+                if (newTag != null && current.TagCatalog.Any(t =>
+                    string.Equals(t, newTag, StringComparison.OrdinalIgnoreCase) &&
+                    !string.Equals(t, oldTag, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("Тег с таким именем уже существует.");
+                if (!new HashSet<long>(affected.Keys).SetEquals(current.Tasks.Where(t =>
+                    t.Tags.Contains(oldTag, StringComparer.OrdinalIgnoreCase)).Select(t => t.Number)))
+                    throw new TaskConflictException("Назначения тега изменились. Повторите операцию.");
+                current.ChangeCatalogTag(oldTag, newTag);
+            }, affected);
+        }
+
         /// <summary>Читает два связанных файла в согласованном с записью порядке блокировок.</summary>
         public static ListTasks ReadProject(string taskFile, out ListPersons people)
+            => ReadProject(taskFile, out people, out _, false);
+
+        /// <summary>Получает также корень истории, согласованный с задачами в той же ревизии.</summary>
+        /// <param name="taskFile">Путь хранилища проекта.</param>
+        /// <param name="people">Согласованный справочник исполнителей.</param>
+        /// <param name="journalHash">Корень истории в опубликованной ревизии задач.</param>
+        /// <param name="includeJournal">Читать корень только для потребителя истории.</param>
+        internal static ListTasks ReadProject(string taskFile, out ListPersons people, out string journalHash, bool includeJournal = true)
         {
             Stopwatch sw = Stopwatch.StartNew();
             string personFile = Path.Combine(Path.GetDirectoryName(taskFile), Constants.PERSONS_BIN);
@@ -153,6 +194,7 @@ namespace time_schedule
             {
                 waitMs = sw.ElapsedMilliseconds;
                 tasks = CompactTaskStore.ReadLocked(taskFile);
+                journalHash = includeJournal ? CompactTaskStore.ReadJournalHashLocked(taskFile) : null;
                 tasksMs = sw.ElapsedMilliseconds - waitMs;
                 people = ReadOrImportPersons(personFile);
             }
@@ -209,33 +251,102 @@ namespace time_schedule
         /// <param name="expected">Отпечатки всех существующих задач, которые разрешено менять или удалять.</param>
         public static ListTasks Update(string file, Action<ListTasks> change, IDictionary<long, string> expected)
         {
+            return Update(file, change, expected, null, null);
+        }
+
+        /// <summary>Подготавливает точные изменения под блокировкой, согласует причину вне неё и проверяет ревизию перед записью.</summary>
+        /// <param name="file">Абсолютный путь файла задач.</param>
+        /// <param name="change">Однократная мутация свежего снимка.</param>
+        /// <param name="expected">Версии разрешённых к изменению задач.</param>
+        /// <param name="intent">Общие реквизиты операции.</param>
+        /// <param name="approve">Диалог согласования фактических изменений; null для автоматической записи.</param>
+        internal static ListTasks Update(string file, Action<ListTasks> change, IDictionary<long, string> expected,
+            DateJournalIntent intent, Func<DateJournalBatch, bool> approve)
+        {
             if (change == null) throw new ArgumentNullException(nameof(change));
             Stopwatch sw = Stopwatch.StartNew();
             ListTasks current;
-            Dictionary<long, string> compactSourceHashes = null;
-            long waitMs, readMs, checkMs, changeMs, verifyMs, writeMs;
+            Dictionary<long, string> hashes;
+            DateJournalBatch journal;
+            string revision = null;
+            BatchSettings settings = null;
+            long waitMs, readMs, checkMs, changeMs, verifyMs, writeMs = 0;
             using (Acquire(file, true))
             {
                 waitMs = sw.ElapsedMilliseconds;
-                current = CompactTaskStore.ReadLocked(file, out compactSourceHashes);
+                current = CompactTaskStore.ReadLocked(file, out hashes);
                 readMs = sw.ElapsedMilliseconds - waitMs;
-                Dictionary<long, string> original = Fingerprints(current);
+                var original = Fingerprints(current);
                 ValidateExpected(original, expected);
+                var dates = TaskDateJournal.Capture(current.Tasks);
                 checkMs = sw.ElapsedMilliseconds - waitMs - readMs;
                 change(current);
                 changeMs = sw.ElapsedMilliseconds - waitMs - readMs - checkMs;
                 ValidateChanges(original, current, expected);
+                journal = TaskDateJournal.Compare(dates, current.Tasks, intent);
                 verifyMs = sw.ElapsedMilliseconds - waitMs - readMs - checkMs - changeMs;
-                CompactTaskStore.CommitLocked(file, current, compactSourceHashes);
-                writeMs = sw.ElapsedMilliseconds - waitMs - readMs - checkMs - changeMs - verifyMs;
+                if (journal == null || !journal.NeedsReason || approve == null)
+                {
+                    CompactTaskStore.CommitLocked(file, current, hashes, journal);
+                    writeMs = sw.ElapsedMilliseconds - waitMs - readMs - checkMs - changeMs - verifyMs;
+                }
+                else
+                {
+                    revision = CompactTaskStore.PublicationRevision(file);
+                    settings = BatchSettings.Read(file);
+                }
             }
-            if (TimingSink != null)
-                ReportTiming("save tasks=" + current.Tasks.Count + " storage=" +
-                    "compact" + " lock-wait-ms=" + waitMs +
-                    " deserialize-ms=" + readMs + " check-ms=" + checkMs +
-                    " change-ms=" + changeMs + " verify-ms=" + verifyMs +
-                    " serialize-publish-backup-ms=" + writeMs);
+            if (settings != null)
+            {
+                if (!approve(journal)) throw new EarlyExitException();
+                writeMs = PublishApprovedUpdate(file, current, hashes, journal, revision, settings, ref waitMs);
+            }
+            ReportUpdateTiming(current, waitMs, readMs, checkMs, changeMs, verifyMs, writeMs);
             return current;
+        }
+
+        /// <summary>Повторно допускает только согласованную ревизию после модального окна.</summary>
+        private static long PublishApprovedUpdate(string file, ListTasks tasks, Dictionary<long, string> hashes,
+            DateJournalBatch journal, string revision, BatchSettings settings, ref long waitMs)
+        {
+            var sw = Stopwatch.StartNew();
+            using (Acquire(file, true))
+            {
+                waitMs += sw.ElapsedMilliseconds;
+                settings.Verify();
+                if (CompactTaskStore.PublicationRevision(file) != revision)
+                    throw new TaskConflictException("Пока согласовывалась причина, задачи были изменены. Обновите данные и повторите операцию.");
+                long writing = sw.ElapsedMilliseconds;
+                CompactTaskStore.CommitLocked(file, tasks, hashes, journal);
+                return sw.ElapsedMilliseconds - writing;
+            }
+        }
+
+        /// <summary>Диагностика сохранения без времени ввода причины пользователем.</summary>
+        private static void ReportUpdateTiming(ListTasks tasks, long waitMs, long readMs, long checkMs, long changeMs, long verifyMs, long writeMs)
+        {
+            if (TimingSink != null) ReportTiming("save tasks=" + tasks.Tasks.Count + " storage=compact lock-wait-ms=" + waitMs +
+                " deserialize-ms=" + readMs + " check-ms=" + checkMs + " change-ms=" + changeMs + " verify-ms=" + verifyMs +
+                " serialize-publish-backup-ms=" + writeMs);
+        }
+
+        /// <summary>Читает историю опубликованного снимка вне блокировки; идентичности активных задач фиксирует одновременно с HEAD.</summary>
+        internal static List<DateJournalBatch> ReadJournal(string file, Guid? taskId, out HashSet<Guid> active)
+        {
+            var index = ReadJournalIndex(file, out active);
+            return (taskId.HasValue ? index.ForTask(taskId.Value) : index.All).Select(r => r.Batch).Distinct().ToList();
+        }
+
+        /// <summary>Снимок полного графа истории; блокировка нужна только для согласования корня и активных ID.</summary>
+        internal static DateJournalIndex ReadJournalIndex(string file, out HashSet<Guid> active)
+        {
+            string hash;
+            using (Acquire(file))
+            {
+                hash = CompactTaskStore.ReadJournalHashLocked(file);
+                active = new HashSet<Guid>(CompactTaskStore.ReadLocked(file).Tasks.Select(t => t.PersistentId));
+            }
+            return DateJournalIndex.Read(file, hash);
         }
 
         /// <summary>
@@ -297,8 +408,9 @@ namespace time_schedule
         /// <param name="expected">Допустимые изменения существующих задач.</param>
         /// <param name="expectedPersonsRevision">Ожидаемая ревизия справочника или null.</param>
         /// <param name="publishPersonsOnlyIfAdded">Только для добавления: пропускает запись справочника при неизменном числе лиц.</param>
+        /// <param name="intent">Согласованные реквизиты и состав журнала.</param>
         internal static ListTasks UpdatePersonsAndTasks(string taskFile, Action<ListPersons, ListTasks> change,
-            IDictionary<long, string> expected, string expectedPersonsRevision, bool publishPersonsOnlyIfAdded)
+            IDictionary<long, string> expected, string expectedPersonsRevision, bool publishPersonsOnlyIfAdded, DateJournalIntent intent = null)
         {
             string personFile = Path.Combine(Path.GetDirectoryName(taskFile), Constants.PERSONS_BIN);
             using (Acquire(personFile, true))
@@ -310,13 +422,15 @@ namespace time_schedule
                 ListTasks tasks = CompactTaskStore.ReadLocked(taskFile);
                 Dictionary<long, string> before = Fingerprints(tasks);
                 ValidateExpected(before, expected);
+                var oldDates = TaskDateJournal.Capture(tasks.Tasks);
                 int previousCount = people.Persons.Count;
                 change(people, tasks);
                 ValidateChanges(before, tasks, expected);
+                var journal = TaskDateJournal.Compare(oldDates, tasks.Tasks, intent);
                 if (publishPersonsOnlyIfAdded && previousCount == people.Persons.Count)
-                    CommitWithOutcome(taskFile, tasks);
+                    CommitWithOutcome(taskFile, tasks, journal);
                 else
-                    PublishPersonsAndTasksLocked(personFile, taskFile, people, tasks);
+                    PublishPersonsAndTasksLocked(personFile, taskFile, people, tasks, journal);
                 return tasks;
             }
         }
@@ -329,8 +443,9 @@ namespace time_schedule
         /// <param name="taskFile">Путь к Tasks.bin, определяющий каталог компактного хранилища.</param>
         /// <param name="people">Подготовленный список исполнителей.</param>
         /// <param name="tasks">Подготовленный список задач.</param>
+        /// <param name="journal">Пакет истории того же снимка.</param>
         private static void PublishPersonsAndTasksLocked(string personFile, string taskFile,
-            ListPersons people, ListTasks tasks)
+            ListPersons people, ListTasks tasks, DateJournalBatch journal)
         {
             byte[] previousPeople = ReadOptionalBytes(personFile);
             string previousHash = previousPeople == null ? MissingRevision : Hash(previousPeople);
@@ -354,7 +469,7 @@ namespace time_schedule
                             BatchPublicationStatus.NotPublished : BatchPublicationStatus.Unknown,
                             "Не удалось подтвердить публикацию исполнителей.", ex);
                 }
-                try { CommitWithOutcome(taskFile, tasks); }
+                try { CommitWithOutcome(taskFile, tasks, journal); }
                 catch (BatchPublicationException ex) when (ex.Status == BatchPublicationStatus.NotPublished)
                 {
                     try { RestorePersonsAfterFailedCommit(personFile, previousPeople); }
@@ -374,7 +489,8 @@ namespace time_schedule
         /// <summary>Определяет исход ошибки публикации по строгой ревизии HEAD под удерживаемой блокировкой.</summary>
         /// <param name="taskFile">Путь Tasks.bin под удерживаемой блокировкой.</param>
         /// <param name="tasks">Снимок для согласованной публикации.</param>
-        private static void CommitWithOutcome(string taskFile, ListTasks tasks)
+        /// <param name="journal">Изменения дат и связей того же пакета.</param>
+        private static void CommitWithOutcome(string taskFile, ListTasks tasks, DateJournalBatch journal)
         {
             string before;
             try { before = CompactTaskStore.PublicationRevision(taskFile); }
@@ -383,7 +499,7 @@ namespace time_schedule
                 throw new BatchPublicationException(BatchPublicationStatus.NotPublished,
                     "Не удалось прочитать HEAD до записи задач.", ex);
             }
-            try { CompactTaskStore.CommitLocked(taskFile, tasks); }
+            try { CompactTaskStore.CommitLocked(taskFile, tasks, null, journal); }
             catch (Exception ex) when (IsPublicationError(ex))
             {
                 BatchPublicationStatus status;
@@ -494,7 +610,7 @@ namespace time_schedule
             var deleted = new HashSet<long>(numbers);
             var affected = new HashSet<long>(deleted);
             foreach (Task task in tasks.Tasks)
-                if (!deleted.Contains(task.Number) && deleted.Contains(task.TaskNumberAfter))
+                if (!deleted.Contains(task.Number) && task.Predecessors.Any(deleted.Contains))
                     affected.Add(task.Number);
             return Capture(tasks, affected);
         }
@@ -503,8 +619,9 @@ namespace time_schedule
         /// <param name="tasks">Актуальный список внутри операции TaskStore.Update.</param>
         /// <param name="numbers">Номера задач, удаление которых подтвердил пользователь.</param>
         /// <param name="expected">Подтверждённые отпечатки удаляемых задач и отсоединяемых потомков.</param>
+        /// <param name="holidays">Календарь именно удаляемых задач для классификации оставшихся связей.</param>
         internal static void DeleteWithDirectDependents(ListTasks tasks, IEnumerable<long> numbers,
-            IDictionary<long, string> expected)
+            IDictionary<long, string> expected, ICollection<DateTime> holidays)
         {
             var deleted = new HashSet<long>(numbers);
             if (deleted.Count == 0)
@@ -515,13 +632,23 @@ namespace time_schedule
                 throw new TaskConflictException("Одна из удаляемых задач больше не существует. Обновите список.");
 
             var dependents = tasks.Tasks.Where(task => !deleted.Contains(task.Number) &&
-                deleted.Contains(task.TaskNumberAfter)).ToArray();
+                task.Predecessors.Any(deleted.Contains)).ToArray();
             if (dependents.Any(task => !expected.ContainsKey(task.Number)))
                 throw new TaskConflictException("После подтверждения удаления появились новые зависимые задачи. " +
                     "Удаление отменено. Обновите список и повторите операцию.");
 
+            var byNumber = tasks.Tasks.ToDictionary(t => t.Number);
             foreach (Task dependent in dependents)
-                dependent.SetTaskNumberAfter(0);
+            {
+                long[] remaining = dependent.Predecessors.Where(n => !deleted.Contains(n)).ToArray();
+                var mode = dependent.DependencyMode;
+                if (remaining.Length > 0 && mode == TaskDependencyMode.Hard && remaining.All(byNumber.ContainsKey))
+                {
+                    DateTime earliest = TaskMetadata.FirstWorkingAfter(remaining.Max(n => byNumber[n].DateFinish), holidays);
+                    if (dependent.DateStart > earliest) mode = TaskDependencyMode.Soft;
+                }
+                dependent.SetPredecessors(remaining, mode);
+            }
             tasks.Tasks.RemoveAll(task => deleted.Contains(task.Number));
         }
 
@@ -534,7 +661,7 @@ namespace time_schedule
             {
                 added = false;
                 foreach (Task task in tasks.Tasks)
-                    if (ids.Contains(task.TaskNumberAfter) && ids.Add(task.Number)) added = true;
+                    if (task.Predecessors.Any(ids.Contains) && ids.Add(task.Number)) added = true;
             } while (added);
             return Capture(tasks, ids);
         }
@@ -548,6 +675,14 @@ namespace time_schedule
             Append(b, task.PersonFamaly);
             Append(b, ((int)task.Status).ToString(CultureInfo.InvariantCulture));
             Append(b, task.TaskNumberAfter.ToString(CultureInfo.InvariantCulture));
+            Append(b, task.PersistentId.ToString("D"));
+            Append(b, ((int)task.DependencyMode).ToString(CultureInfo.InvariantCulture));
+            Append(b, task.Predecessors.Count.ToString(CultureInfo.InvariantCulture));
+            foreach (long predecessor in task.Predecessors)
+                Append(b, predecessor.ToString(CultureInfo.InvariantCulture));
+            Append(b, task.Tags.Count.ToString(CultureInfo.InvariantCulture));
+            foreach (string tag in task.Tags) Append(b, tag);
+            Append(b, task.Comment);
             Append(b, task.DateStart.ToBinary().ToString(CultureInfo.InvariantCulture));
             Append(b, task.DateFinish.ToBinary().ToString(CultureInfo.InvariantCulture));
             Append(b, task.CountDays.ToString(CultureInfo.InvariantCulture));

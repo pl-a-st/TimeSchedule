@@ -27,6 +27,10 @@ namespace time_schedule
         internal int Occupied, Tail;
         /// <summary>Ревизии исходной книги и существующего результата.</summary>
         internal string TemplateHash, OutputHash;
+        /// <summary>Согласованное уникальное имя дополнительного листа; null — не выгружать.</summary>
+        internal string JournalSheetName;
+        /// <summary>Неизменяемый индекс истории того же снимка, что выбранные задачи; не хранится в профиле.</summary>
+        internal DateJournalIndex Journal;
     }
 
     /// <summary>Формирует книгу без автоматизации Excel, сохраняя шаблон и не публикуя частично записанный файл.</summary>
@@ -46,6 +50,8 @@ namespace time_schedule
             if (plan != null && !plan.Mapping.IsStandard)
                 plan.Mapping.Validate(tasks.Tasks.Count);
             else if (tasks.Tasks.Count > 1048575) throw new InvalidDataException("Слишком много строк для листа Excel.");
+            if (plan != null && !plan.Mapping.IsStandard && plan.Mapping.Columns.Any(c => c.Field == TaskField.Previous))
+                throw new InvalidDataException("Повторно проверьте раскладку: поле «Начать после №» теперь сохраняет полный список предшественников.");
             string temp = Path.Combine(Path.GetDirectoryName(path), ".TimeSchedule-" + Guid.NewGuid().ToString("N") + ".xlsm");
             var watch = Stopwatch.StartNew();
             try
@@ -67,19 +73,20 @@ namespace time_schedule
                         var first = workbook?.Workbook.Sheets?.Elements<Sheet>().FirstOrDefault();
                         if (first == null || !(workbook.GetPartById(first.Id.Value) is WorksheetPart sheet))
                             throw new InvalidDataException("Первый лист шаблона не является рабочим листом.");
-                        FillSheet(workbook, sheet, tasks);
+                        FillSheet(workbook, sheet, tasks, null);
                     }
                     else
                     {
                         foreach (string name in plan.NewSheetNames)
                             if (FindSheet(workbook, name, true) == null) AddSheet(workbook, name);
                         var target = FindSheet(workbook, plan.SheetName, false);
-                        if (plan.Mapping.IsStandard) FillSheet(workbook, target, tasks);
+                        if (plan.Mapping.IsStandard) FillSheet(workbook, target, tasks, plan.Journal);
                         else
                         {
                             CheckConflicts(target, plan, tasks.Tasks.Count);
                             FillMappedSheet(workbook, target, tasks, plan);
                         }
+                        if (plan.JournalSheetName != null) FillJournalSheet(workbook, tasks, plan);
                     }
                     if (workbook.CalculationChainPart != null) workbook.DeletePart(workbook.CalculationChainPart);
                     if (workbook.Workbook.CalculationProperties == null)
@@ -128,8 +135,10 @@ namespace time_schedule
         /// <param name="mapping">Снимок пользовательского сопоставления.</param>
         /// <param name="count">Количество отмеченных задач.</param>
         /// <param name="clearThrough">Последняя строка явной очистки, ноль — не очищать хвост.</param>
-        internal static ExcelExportPlan Preview(string template, string output, ExcelMapping mapping, int count, int clearThrough)
+        /// <param name="includeJournal">Создать отдельный лист истории выбранных задач.</param>
+        internal static ExcelExportPlan Preview(string template, string output, ExcelMapping mapping, int count, int clearThrough, bool includeJournal = false)
         {
+            mapping = mapping.WithUnifiedPrevious();
             mapping.Validate(count);
             if (!mapping.Export) throw new InvalidDataException("Выбран шаблон импорта.");
             EnsureSeparateOutput(template, output);
@@ -140,6 +149,7 @@ namespace time_schedule
             if (mapping.CreateWithoutTemplate)
             {
                 ResolveExportSheet(plan, Array.Empty<string>(), Array.Empty<string>());
+                if (includeJournal) ResolveJournalSheet(plan, Array.Empty<string>());
                 return plan;
             }
             if (plan.TemplateHash == null)
@@ -152,15 +162,29 @@ namespace time_schedule
                 var names = entries.Where(s => s.Id != null && workbook.GetPartById(s.Id.Value) is WorksheetPart)
                     .Select(s => s.Name.Value).ToArray();
                 ResolveExportSheet(plan, names, entries.Select(s => s.Name.Value).ToArray());
+                if (includeJournal) ResolveJournalSheet(plan, entries.Select(s => s.Name.Value));
                 if (!plan.CreateSheet)
                 {
                     var sheet = FindSheet(workbook, plan.SheetName, false);
-                    if (mapping.IsStandard) PreviewStandardHeaders(workbook, sheet, plan.Mapping);
+                    if (mapping.IsStandard) { PreviewStandardHeaders(workbook, sheet, plan.Mapping); ResolveStandardMetadata(workbook, sheet, plan.Mapping, count); }
                     if (!mapping.IsStandard) CheckConflicts(sheet, plan, count);
                 }
             }
             if (plan.TemplateHash != Fingerprint(template)) throw new IOException("Шаблон книги изменился во время проверки.");
             return plan;
+        }
+
+        /// <summary>Выбирает новое имя листа журнала, не заменяя никакие листы шаблона.</summary>
+        /// <param name="plan">Согласуемая раскладка книги.</param>
+        /// <param name="names">Все уже существующие имена листов.</param>
+        private static void ResolveJournalSheet(ExcelExportPlan plan, IEnumerable<string> names)
+        {
+            var occupied = new HashSet<string>(names.Concat(plan.NewSheetNames).Concat(new[] { plan.SheetName }), StringComparer.OrdinalIgnoreCase);
+            const string title = "Журнал изменений";
+            string name = title;
+            for (int i = 2; occupied.Contains(name); i++) name = title + " (" + i + ")";
+            ExcelMapping.ValidateSheet(name);
+            plan.JournalSheetName = name;
         }
 
         /// <summary>Запрещает использовать штатную книгу-шаблон в качестве результата в любом режиме.</summary>
@@ -352,25 +376,38 @@ namespace time_schedule
                     foreach (var cell in row.Elements<Cell>().Where(c => columns.Contains(Index(c)))) ClearCell(cell);
             }
             bool date1904 = workbook.Workbook.WorkbookProperties?.Date1904?.Value == true;
-            DateStyles dates = null;
+            ExportStyles dates = null;
+            bool history = mapping.Columns.Any(c => c.Field == TaskField.RecentDateChanges);
+            var historyWidths = mapping.Columns.Where(c => c.Field == TaskField.RecentDateChanges)
+                .ToDictionary(c => c.Column, c => EnsureHistoryWidth(sheet, c.Column));
             for (int i = 0; i < tasks.Tasks.Count; i++)
             {
                 Task task = tasks.Tasks[i];
                 var row = GetRow(data, rows, (uint)(mapping.FirstRow + i));
                 object[] values = { task.Number, task.Name, ExportDate(task.DateStart, date1904),
                     ExportDate(task.DateFinish, date1904), task.CountWorkingDays, task.PersonFamaly,
-                    task.TaskNumberAfter, TaskProjectPaths.Format(task.GetTreeProjects()) };
+                    task.TaskNumberAfter, TaskProjectPaths.Format(task.GetTreeProjects()), null, null, null,
+                    TaskMetadata.ExcelTagText(task.Tags), task.Comment ?? "", TaskMetadata.DependencyLabel(task.DependencyMode, task.Predecessors.Count > 0),
+                    null, PredecessorValue(task),
+                    task.Tags.Count == 0 ? task.Name : task.Tags[0] + " | " + task.Name,
+                    history ? plan.Journal?.RecentDates(task.PersistentId) ?? "" : "" };
                 foreach (var column in mapping.Columns)
                 {
                     var cell = SetCell(row, column.Column, values[(int)column.Field]);
                     if (column.Field == TaskField.Start || column.Field == TaskField.Finish)
-                        (dates ?? (dates = new DateStyles(workbook))).SetDate(cell);
+                        (dates ?? (dates = new ExportStyles(workbook))).SetDate(cell);
+                    else if (column.Field == TaskField.RecentDateChanges)
+                        (dates ?? (dates = new ExportStyles(workbook))).SetHistory(cell, row, (string)values[(int)column.Field], historyWidths[column.Column]);
                 }
             }
             dates?.Save();
             sheet.Worksheet.GetFirstChild<SheetDimension>()?.Remove();
             sheet.Worksheet.Save();
         }
+
+        /// <summary>Один номер остаётся числом для совместимости с прежними книгами; несколько записываются через точку с запятой.</summary>
+        private static object PredecessorValue(Task task) => task.Predecessors.Count <= 1
+            ? (object)task.TaskNumberAfter : TaskMetadata.PredecessorText(task.Predecessors);
 
         /// <summary>Создаёт минимальную книгу XLSM, когда пользовательский шаблон отсутствует.</summary>
         /// <param name="path">Путь новой временной книги.</param>
@@ -388,27 +425,34 @@ namespace time_schedule
             }
         }
 
-        /// <summary>Меняет только A–H первого листа, не затрагивая прочие листы, стили и части шаблона.</summary>
+        /// <summary>Меняет только назначенные столбцы стандартного экспорта, сохраняя служебные столбцы и части шаблона.</summary>
         /// <param name="workbook">Часть книги со стилями и настройками дат.</param>
         /// <param name="sheet">Целевой лист.</param>
         /// <param name="tasks">Снимок выгружаемых задач.</param>
-        private static void FillSheet(WorkbookPart workbook, WorksheetPart sheet, ListTasks tasks)
+        /// <param name="journal">История согласованного снимка задач.</param>
+        private static void FillSheet(WorkbookPart workbook, WorksheetPart sheet, ListTasks tasks, DateJournalIndex journal)
         {
             var data = sheet.Worksheet.GetFirstChild<SheetData>();
             if (data == null) throw new InvalidDataException("В шаблоне отсутствуют данные листа.");
+            var mapping = ExcelMapping.Standard(true);
+            ResolveStandardMetadata(workbook, sheet, mapping, tasks.Tasks.Count);
             var rows = data.Elements<Row>().Where(r => r.RowIndex != null).ToDictionary(r => r.RowIndex.Value);
             var header = GetRow(data, rows, 1);
             if (!HasStandardHeaders(header))
             {
-                string[] labels = { "Номер", "Наименование", "Начало", "Окончание", "Рабочие дни", "Исполнитель", "Начать после №" };
+                string[] labels = { "Номер", "Наименование", "Начало", "Окончание", "Рабочие дни", "Исполнитель", ExcelMapping.PreviousHeader };
                 for (int i = 0; i < labels.Length; i++) SetCell(header, i, labels[i]);
             }
-            SetCell(header, 7, "Проект");
+            foreach (var column in mapping.Columns.Where(c => c.Column >= 7))
+                SetCell(header, column.Column, column.Header);
+            var exportColumns = new HashSet<int>(mapping.Columns.Select(c => c.Column));
             foreach (var row in rows.Values.Where(r => r.RowIndex.Value >= 2))
-                foreach (var cell in row.Elements<Cell>().Where(c => Index(c) >= 0 && Index(c) < 8))
+                foreach (var cell in row.Elements<Cell>().Where(c => exportColumns.Contains(Index(c))))
                     ClearCell(cell);
             bool date1904 = workbook.Workbook.WorkbookProperties?.Date1904?.Value == true;
-            var dates = new DateStyles(workbook);
+            var dates = new ExportStyles(workbook);
+            int historyColumn = mapping.Columns.Single(c => c.Field == TaskField.RecentDateChanges).Column;
+            int historyWidth = EnsureHistoryWidth(sheet, historyColumn);
             for (int i = 0; i < tasks.Tasks.Count; i++)
             {
                 Task task = tasks.Tasks[i];
@@ -417,12 +461,119 @@ namespace time_schedule
                 dates.SetDate(SetCell(row, 2, ExportDate(task.DateStart, date1904)));
                 dates.SetDate(SetCell(row, 3, ExportDate(task.DateFinish, date1904)));
                 SetCell(row, 4, task.CountWorkingDays); SetCell(row, 5, task.PersonFamaly);
-                SetCell(row, 6, task.TaskNumberAfter); SetCell(row, 7, TaskProjectPaths.Format(task.GetTreeProjects()));
+                SetCell(row, 6, PredecessorValue(task)); SetCell(row, 7, TaskProjectPaths.Format(task.GetTreeProjects()));
+                SetCell(row, mapping.Columns.Single(c => c.Field == TaskField.Tags).Column, TaskMetadata.ExcelTagText(task.Tags));
+                SetCell(row, mapping.Columns.Single(c => c.Field == TaskField.Comment).Column, task.Comment ?? "");
+                SetCell(row, mapping.Columns.Single(c => c.Field == TaskField.Dependency).Column,
+                    TaskMetadata.DependencyLabel(task.DependencyMode, task.Predecessors.Count > 0));
+                string history = journal?.RecentDates(task.PersistentId) ?? "";
+                dates.SetHistory(SetCell(row, historyColumn, history), row, history, historyWidth);
             }
             dates.Save();
             var dimension = sheet.Worksheet.GetFirstChild<SheetDimension>();
             if (dimension != null) dimension.Remove();
             sheet.Worksheet.Save();
+        }
+
+        /// <summary>Заполняет дополнительный лист фактической историей только отобранных экземпляров задач.</summary>
+        /// <param name="workbook">Временная книга экспорта.</param>
+        /// <param name="tasks">Точно выбранные экземпляры задач.</param>
+        /// <param name="plan">Согласованные имя листа и индекс истории.</param>
+        private static void FillJournalSheet(WorkbookPart workbook, ListTasks tasks, ExcelExportPlan plan)
+        {
+            if (plan.Journal == null) throw new InvalidDataException("Не получен согласованный снимок журнала.");
+            if (FindSheet(workbook, plan.JournalSheetName, true) != null)
+                throw new InvalidDataException("Лист журнала уже существует. Повторите настройку экспорта.");
+            var sheet = AddSheet(workbook, plan.JournalSheetName);
+            var data = sheet.Worksheet.GetFirstChild<SheetData>();
+            var header = new Row { RowIndex = 1U };
+            data.Append(header);
+            string[] labels = { "№ выбранной задачи", "Наименование выбранной задачи", "ID выбранной задачи",
+                "№ задачи в записи", "Наименование в записи", "ID задачи в записи", "Предыстория", "Когда (местное)", "Учётная запись",
+                "Изменено", "Начало до", "Начало после", "Окончание до", "Окончание после", "Раб. дни до", "Раб. дни после",
+                "Предшественники до", "Предшественники после", "Режим связи до", "Режим связи после", "Причина", "Операция",
+                "Задачи-триггеры", "ID операции", "Исходная задача №", "ID исходной задачи" };
+            for (int i = 0; i < labels.Length; i++) SetCell(header, i, labels[i]);
+            uint number = 1;
+            foreach (Task task in tasks.Tasks)
+                foreach (var entry in plan.Journal.ForTask(task.PersistentId))
+                {
+                    if (number >= ExcelMapping.MaxRow) throw new InvalidDataException("Журнал превышает число строк листа Excel.");
+                    var row = new Row { RowIndex = ++number };
+                    data.Append(row);
+                    WriteJournalRow(row, task, entry);
+                }
+            sheet.Worksheet.Save();
+        }
+
+        /// <summary>Передаёт реквизиты подлинной записи, явно отделяя предысторию от текущей задачи.</summary>
+        private static void WriteJournalRow(Row row, Task task, DateJournalEntry entry)
+        {
+            var change = entry.Change; var old = change.Before; var next = change.After; var batch = entry.Batch;
+            object[] values = { task.Number, task.Name, task.PersistentId.ToString(), next.Number, next.Name, next.Id.ToString(),
+                next.Id == task.PersistentId ? "" : "Да", entry.Time, batch.Account ?? "", change.Changes,
+                DateJournalEntry.Date(old.Start), DateJournalEntry.Date(next.Start), DateJournalEntry.Date(old.Finish),
+                DateJournalEntry.Date(next.Finish), old.Days, next.Days, DateJournalEntry.Links(old), DateJournalEntry.Links(next),
+                DateJournalEntry.Mode(old), DateJournalEntry.Mode(next), batch.Reason ?? "",
+                DateJournalIntent.Label(batch.Source) + (change.Cascade ? " (каскад)" : ""),
+                string.Join("; ", batch.Roots ?? Array.Empty<long>()), batch.OperationId.ToString(),
+                change.IsDuplication ? old.Number.ToString() : "", change.IsDuplication ? old.Id.ToString() : "" };
+            for (int i = 0; i < values.Length; i++) SetCell(row, i, values[i]);
+        }
+
+        /// <summary>Назначает разумную начальную ширину только столбцу, для которого в шаблоне нет заданной ширины.</summary>
+        /// <param name="sheet">Рабочий лист экспорта.</param>
+        /// <param name="index">Физический столбец от нуля.</param>
+        /// <returns>Приближённое количество знаков в строке с учётом ширины шаблона.</returns>
+        private static int EnsureHistoryWidth(WorksheetPart sheet, int index)
+        {
+            uint number = (uint)index + 1;
+            var columns = sheet.Worksheet.GetFirstChild<Columns>();
+            if (columns == null)
+            {
+                columns = new Columns();
+                sheet.Worksheet.InsertBefore(columns, sheet.Worksheet.GetFirstChild<SheetData>());
+            }
+            var existing = columns.Elements<Column>().FirstOrDefault(c => c.Min.Value <= number && c.Max.Value >= number);
+            if (existing != null) return Math.Max(8, (int)((existing.Width?.Value ?? 85) * 0.9));
+            var column = new Column { Min = number, Max = number, Width = 100, CustomWidth = true };
+            var next = columns.Elements<Column>().FirstOrDefault(c => c.Min.Value > number);
+            if (next == null) columns.Append(column); else columns.InsertBefore(column, next);
+            return 90;
+        }
+
+        /// <summary>Размещает новые поля за занятыми столбцами старой книги, сохраняя служебные таблицы и формулы.</summary>
+        /// <param name="workbook">Книга для чтения общих строк заголовков.</param>
+        /// <param name="sheet">Рабочий лист исходного шаблона или его копии.</param>
+        /// <param name="mapping">Стандартная раскладка; уточняются только адреса метаданных.</param>
+        /// <param name="count">Количество экспортируемых задач.</param>
+        private static void ResolveStandardMetadata(WorkbookPart workbook, WorksheetPart sheet, ExcelMapping mapping, int count)
+        {
+            var data = sheet.Worksheet.GetFirstChild<SheetData>();
+            if (data == null) throw new InvalidDataException("На листе отсутствует область данных.");
+            int last = Math.Max(1, (int)data.Elements<Row>().Select(r => r.RowIndex?.Value ?? 1U).DefaultIfEmpty(1U).Max());
+            var strings = workbook.SharedStringTablePart?.SharedStringTable?.Elements<SharedStringItem>()
+                .Select(ExcelTaskImport.RichText).ToArray() ?? Array.Empty<string>();
+            var filled = data.Descendants<Cell>().Where(c => c.CellValue != null || c.InlineString != null || c.CellFormula != null).ToArray();
+            int right = Math.Max(7, filled.Select(Index).DefaultIfEmpty(7).Max());
+            var ranges = sheet.Worksheet.Descendants<MergeCell>().Select(c => c.Reference?.Value)
+                .Concat(filled.Select(c => c.CellFormula?.Reference?.Value))
+                .Concat(sheet.TableDefinitionParts.Select(p => p.Table?.Reference?.Value));
+            foreach (string range in ranges.Where(r => !string.IsNullOrEmpty(r)))
+                right = Math.Max(right, ExcelTaskImport.ColumnIndex(range.Replace("$", "").Split(':').Last()));
+            var header = data.Elements<Row>().FirstOrDefault(r => r.RowIndex?.Value == 1);
+            foreach (var column in mapping.Columns.Where(c => c.Field == TaskField.Tags || c.Field == TaskField.Comment || c.Field == TaskField.Dependency || c.Field == TaskField.RecentDateChanges))
+            {
+                var existing = (header?.Elements<Cell>() ?? Enumerable.Empty<Cell>()).Where(c => Index(c) >= 8 &&
+                    ExcelMapping.MatchesHeader(column, ExcelTaskImport.Display(ExcelTaskImport.CellValue(c, strings)).Trim())).ToArray();
+                if (existing.Length > 1) throw new InvalidDataException("Повторяющийся заголовок стандартного поля: " + column.Header);
+                column.Column = existing.Length == 1 ? Index(existing[0]) : ++right;
+                if (column.Column >= ExcelMapping.ColumnCount)
+                    throw new InvalidDataException("Нет свободного столбца для поля " + column.Header + ". Настройте пользовательскую раскладку.");
+            }
+            var metadataOnly = mapping.Copy();
+            metadataOnly.Columns.RemoveAll(c => c.Column < 8);
+            CheckConflicts(sheet, new ExcelExportPlan { Mapping = metadataOnly, ClearThrough = last }, count);
         }
 
         /// <summary>Находит строку или вставляет в правильном порядке с сохранением других данных.</summary>
@@ -488,8 +639,8 @@ namespace time_schedule
             return !date1904 && date < new DateTime(1900, 3, 1) ? serial - 1 : serial;
         }
 
-        /// <summary>Добавляет только формат даты, сохраняя исходные шрифты, рамки, заливки и остальные стили.</summary>
-        private sealed class DateStyles
+        /// <summary>Добавляет форматы дат и переноса строк, не изменяя исходные шрифты, рамки и заливки.</summary>
+        private sealed class ExportStyles
         {
             /// <summary>Часть стилей книги.</summary>
             private readonly WorkbookStylesPart part;
@@ -497,9 +648,11 @@ namespace time_schedule
             private readonly uint format;
             /// <summary>Сопоставление исходных и производных стилей.</summary>
             private readonly Dictionary<uint, uint> styles = new Dictionary<uint, uint>();
+            /// <summary>Производные стили переноса строк, не изменяющие исходные стили.</summary>
+            private readonly Dictionary<uint, uint> wrapStyles = new Dictionary<uint, uint>();
             /// <summary>Подготавливает существующую или минимальную таблицу стилей.</summary>
             /// <param name="workbook">Часть книги со стилями.</param>
-            internal DateStyles(WorkbookPart workbook)
+            internal ExportStyles(WorkbookPart workbook)
             {
                 part = workbook.WorkbookStylesPart ?? workbook.AddNewPart<WorkbookStylesPart>();
                 if (part.Stylesheet == null)
@@ -541,6 +694,36 @@ namespace time_schedule
                     styles.Add(old, index);
                 }
                 cell.StyleIndex = index;
+            }
+
+            /// <summary>Включает перенос строк истории, не изменяя стиль соседних ячеек.</summary>
+            /// <param name="cell">Записанная ячейка истории.</param>
+            /// <param name="row">Строка, высота которой не должна скрывать записи.</param>
+            /// <param name="history">Отдельные события, разделённые переводом строки.</param>
+            /// <param name="width">Приближённая вместимость строки по ширине столбца.</param>
+            internal void SetHistory(Cell cell, Row row, string history, int width)
+            {
+                uint old = cell.StyleIndex?.Value ?? 0;
+                if (!wrapStyles.TryGetValue(old, out uint index))
+                {
+                    var formats = part.Stylesheet.CellFormats;
+                    if (formats == null || old >= formats.ChildElements.Count)
+                        throw new InvalidDataException("Некорректный стиль истории в шаблоне.");
+                    var copy = (CellFormat)formats.ChildElements[(int)old].CloneNode(true);
+                    if (copy.Alignment == null) copy.Alignment = new Alignment();
+                    copy.Alignment.WrapText = true; copy.ApplyAlignment = true;
+                    index = (uint)formats.ChildElements.Count;
+                    formats.Append(copy); formats.Count = (uint)formats.ChildElements.Count;
+                    wrapStyles.Add(old, index);
+                }
+                cell.StyleIndex = index;
+                if (string.IsNullOrEmpty(history)) return;
+                int lines = history.Split('\n').Sum(line => Math.Max(1, (line.Length + width - 1) / width));
+                if (lines > 1)
+                {
+                    row.Height = Math.Max(row.Height?.Value ?? 15, Math.Min(409, lines * 15));
+                    row.CustomHeight = true;
+                }
             }
 
             /// <summary>Сохраняет обновлённую таблицу стилей.</summary>

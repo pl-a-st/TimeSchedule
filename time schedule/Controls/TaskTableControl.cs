@@ -38,6 +38,8 @@ namespace time_schedule
         private readonly ToolTip headerHelp;
         /// <summary>Столбец текущей справки, чтобы не открывать её при каждом движении мыши.</summary>
         private int helpColumn = -1;
+        /// <summary>Строка тематической подсказки; -1 для заголовка.</summary>
+        private int helpRow = -1;
         /// <summary>Отложенный показ после остановки мыши на заголовке.</summary>
         private readonly System.Windows.Forms.Timer headerHelpTimer;
         /// <summary>Защита восстановления пользовательской геометрии от повторной записи.</summary>
@@ -50,15 +52,31 @@ namespace time_schedule
         private readonly string layoutKey;
         /// <summary>Чтение и запись отметки строки.</summary>
         private readonly Func<T, bool> isChecked;
+        /// <summary>Признак режима просмотра без команд выбора строк.</summary>
+        private readonly bool hasSelection;
+        /// <summary>Отдельные схемы файловой таблицы допускают настройку видимости столбцов.</summary>
+        private readonly bool customizableColumns;
         private readonly Action<T, bool> setChecked;
         /// <summary>Индекс проектного фильтра; -1 при его отсутствии.</summary>
         private int ProjectColumn => Array.FindIndex(columns, c => c.Project) < 0 ? -1 : 1 + Array.FindIndex(columns, c => c.Project);
         /// <summary>Логический индекс сохраняемой ширины наименования.</summary>
         private int NameColumn => 1 + Array.FindIndex(columns, c => c.NameWidth);
-        /// <summary>Признак многострочного заголовка.</summary>
-        private bool Wrapped(int index) => index > 0 && index <= columns.Length && columns[index - 1].Wrap;
+        /// <summary>Фактические многострочные заголовки при текущей ширине, включая явно заданные переносы.</summary>
+        private readonly HashSet<int> wrappedHeaders = new HashSet<int>();
+        /// <summary>Признак многострочного заголовка для рисования, подсказок и области сортировки.</summary>
+        private bool Wrapped(int index) => wrappedHeaders.Contains(index);
+        /// <summary>Отложенное расширение окна после установки раскладки или включения столбца.</summary>
+        private bool widthFitPending, initialContentFitRequested;
+        /// <summary>Флажок отображения префикса, создаваемый только в таблицах задач.</summary>
+        private CheckBox showMainTag;
+        /// <summary>Текущий режим представления данной таблицы.</summary>
+        private bool mainTagVisible;
+        /// <summary>Столбец представления, не изменяющего редактируемое название.</summary>
+        private int MainTagColumn => 1 + Array.FindIndex(columns, c => c.TaggedName != null);
         /// <summary>Тип фильтра по индексу изображения.</summary>
-        private TaskFilterKind Kind(int index) => index == 0 ? TaskFilterKind.Text : columns[index - 1].Kind;
+        private TaskFilterKind Kind(int index) => index == 0 ? TaskFilterKind.Text :
+            !ImportMode && columns[index - 1].Key == "Previous" && columns[index - 1].Kind == TaskFilterKind.Number
+                ? TaskFilterKind.Predecessors : columns[index - 1].Kind;
         /// <summary>Ограничение автоширины, чтобы длинная ветвь проекта или текст проверки не заняли всю таблицу.</summary>
         private const int MaximumInitialWidth = 420;
         /// <summary>Минимальный технологический запас ширины при масштабе 100%.</summary>
@@ -129,9 +147,10 @@ namespace time_schedule
         internal IEnumerable<T> Highlighted => grid.SelectedRows.Cast<DataGridViewRow>()
             .Select(r => (T)r.Tag).Where(r => r != null);
         /// <summary>Создаёт общую таблицу согласно независимой схеме столбцов.</summary>
-        protected SharedTaskTable(TableColumn<T>[] columns, Func<T, bool> isChecked, Action<T, bool> setChecked, string layoutKey = null)
+        protected SharedTaskTable(TableColumn<T>[] columns, Func<T, bool> isChecked, Action<T, bool> setChecked, string layoutKey = null, bool hasSelection = true, bool customizableColumns = false, bool singleSelection = false)
         {
-            this.columns = columns; this.isChecked = isChecked; this.setChecked = setChecked; this.layoutKey = layoutKey;
+            this.customizableColumns = customizableColumns;
+            this.columns = columns; this.isChecked = isChecked; this.setChecked = setChecked; this.layoutKey = layoutKey; this.hasSelection = hasSelection;
             search.Dock = DockStyle.Top; search.Height = 32;
             var footer = new Panel { Dock = DockStyle.Bottom, Height = 30 };
             var reset = new Button { Text = "Сбросить фильтры", Dock = DockStyle.Right, Width = 145 };
@@ -139,9 +158,11 @@ namespace time_schedule
             var clear = new Button { Text = "Снять видимые", Dock = DockStyle.Right, Width = 120 };
             count.Dock = DockStyle.Fill; count.TextAlign = ContentAlignment.MiddleLeft;
             footer.Controls.AddRange(new Control[] { count, clear, select, reset });
+            clear.Visible = select.Visible = hasSelection;
+            if (customizableColumns) AddColumnsMenu(footer);
             grid.Dock = DockStyle.Fill; grid.AllowUserToAddRows = false; grid.AllowUserToDeleteRows = false;
             grid.RowHeadersVisible = false; grid.RowTemplate.Height = 27; grid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
-            grid.MultiSelect = true; grid.AllowUserToOrderColumns = true;
+            grid.MultiSelect = !singleSelection; grid.AllowUserToOrderColumns = true;
             grid.Columns.Add(new DataGridViewCheckBoxColumn { Name = "selected", HeaderText = "✓", Width = 54, MinimumWidth = 44 });
             foreach (var column in columns)
             {
@@ -157,7 +178,7 @@ namespace time_schedule
                 column.SortMode = DataGridViewColumnSortMode.Programmatic;
                 column.HeaderCell.ToolTipText = column.Index > 0 && columns[column.Index - 1].HelpMarker ? "" : (column.Index > 0 ? columns[column.Index - 1].Hint ?? column.HeaderText : column.HeaderText) + " — сортировка по треугольнику";
             }
-            if (columns.Any(c => c.HelpMarker))
+            if (columns.Any(c => c.HelpMarker || c.Detail != null))
             {
                 headerHelp = new ToolTip { ShowAlways = true };
                 headerHelpTimer = new System.Windows.Forms.Timer { Interval = 350 };
@@ -175,14 +196,19 @@ namespace time_schedule
                 grid.ColumnDisplayIndexChanged += (sender, args) => HideHeaderHelp();
             }
             Controls.Add(grid); Controls.Add(search); Controls.Add(footer);
+            if (MainTagColumn > 0) AddMainTagControl();
             AddSearches();
             grid.Scroll += (s, e) => LayoutSearches();
             grid.ColumnWidthChanged += (s, e) =>
             {
-                if (Wrapped(e.Column.Index)) UpdateHeaderHeight();
+                UpdateHeaderHeight();
                 ColumnLayoutChanged();
             };
             grid.FontChanged += (s, e) => UpdateHeaderHeight();
+            grid.ColumnStateChanged += (s, e) =>
+            {
+                if ((e.StateChanged & DataGridViewElementStates.Visible) != 0) UpdateHeaderHeight();
+            };
             grid.ColumnDisplayIndexChanged += (s, e) => ColumnOrderChanged();
             grid.Resize += (s, e) => LayoutSearches();
             grid.Layout += (s, e) => LayoutSearches();
@@ -190,9 +216,16 @@ namespace time_schedule
             grid.CellValueChanged += CheckChanged;
             grid.CellMouseDown += HeaderMouseDown;
             grid.CellMouseClick += HeaderMouseClick;
+            grid.CellMouseClick += (s, e) =>
+            {
+                if (!closing && e.Button == MouseButtons.Left && e.RowIndex >= 0 && e.RowIndex < grid.Rows.Count &&
+                    grid.Rows[e.RowIndex].Tag is T row) RowClicked(row);
+            };
             grid.CellMouseDoubleClick += CellMouseDoubleClick;
             grid.KeyDown += (s, e) =>
             {
+                HandleGridKey(e);
+                if (e.Handled) return;
                 if ((e.KeyCode == Keys.F2 || e.KeyCode == Keys.Enter) && grid.CurrentCell != null && grid.CurrentCell.ColumnIndex > 0)
                 {
                     e.Handled = e.SuppressKeyPress = true;
@@ -215,7 +248,7 @@ namespace time_schedule
             context.Opening += (s, e) =>
             {
                 bool header = headerContextColumn >= 0;
-                edit.Visible = apply.Visible = !header;
+                edit.Visible = apply.Visible = !header && hasSelection;
                 left.Visible = right.Visible = header;
                 left.Tag = right.Tag = headerContextColumn;
                 left.Enabled = header && HeaderNeighbor(headerContextColumn, -1) != null;
@@ -233,7 +266,82 @@ namespace time_schedule
             select.Click += (s, e) => SetChecked(VisibleItems.ToArray(), true);
             clear.Click += (s, e) => SetChecked(VisibleItems.ToArray(), false);
             Configure(false, false);
+            if (!hasSelection) HideColumn("selected");
+            if (customizableColumns)
+                foreach (var column in columns.Where(c => c.InitiallyHidden)) HideColumn(column.Key);
             UpdateHeaderHeight();
+        }
+
+        /// <summary>Добавляет настройки видимости только для схем, которые явно их поддерживают.</summary>
+        private void AddColumnsMenu(Panel footer)
+        {
+            var button = new Button { Text = "Столбцы ▾", Dock = DockStyle.Right, Width = 104 };
+            var menu = new ContextMenuStrip();
+            button.ContextMenuStrip = menu;
+            button.Click += (sender, args) =>
+            {
+                foreach (ToolStripItem old in menu.Items.Cast<ToolStripItem>().ToArray()) old.Dispose();
+                menu.Items.Clear();
+                foreach (var column in columns)
+                {
+                    if (column.AlwaysVisible) continue;
+                    var item = new ToolStripMenuItem(column.Title) { Checked = grid.Columns[column.Key].Visible, CheckOnClick = true };
+                    item.Click += (s, e) =>
+                    {
+                        if (item.Checked) ShowColumn(column.Key); else HideColumn(column.Key);
+                        layoutDirty = true;
+                        ApplyFilters();
+                        if (item.Checked) RequestWindowWidth();
+                    };
+                    menu.Items.Add(item);
+                }
+                ThemeContainerControls.ShowContextMenu(menu, button, new Point(0, button.Height));
+            };
+            Disposed += (sender, args) => menu.Dispose();
+            footer.Controls.Add(button);
+        }
+
+        /// <summary>Уведомляет адаптер о явном щелчке по строке, а не изменении текущей ячейки из-за фильтра.</summary>
+        protected virtual void RowClicked(T row) { }
+
+        /// <summary>Выборочный потребитель может обработать навигационные клавиши до обычного редактора.</summary>
+        protected virtual void HandleGridKey(KeyEventArgs e) { }
+
+        /// <summary>Отличает фокус сетки от фокуса поискового поля.</summary>
+        protected bool GridFocused => grid.Focused;
+
+        /// <summary>Обновляет независимые строки просмотра с прежней сортировкой и явным выделением.</summary>
+        /// <param name="rows">Снимок нового набора.</param>
+        /// <param name="selected">Строка для восстановления выделения либо null.</param>
+        protected void SetViewRows(IEnumerable<T> rows, T selected)
+        {
+            int sorted = grid.SortedColumn?.Index ?? -1;
+            SortOrder order = grid.SortOrder;
+            SetItems(rows);
+            if (sorted > 0 && order != SortOrder.None && grid.Columns[sorted].Visible)
+                grid.Sort(grid.Columns[sorted], order == SortOrder.Ascending ? ListSortDirection.Ascending : ListSortDirection.Descending);
+            SelectViewRow(selected);
+        }
+
+        /// <summary>Не подставляет первую строку вместо текущей папки при открытии нового каталога.</summary>
+        protected void SelectViewRow(T selected)
+        {
+            rendering = true;
+            try
+            {
+                grid.CurrentCell = null;
+                grid.ClearSelection();
+                if (selected == null) return;
+                var row = grid.Rows.Cast<DataGridViewRow>().FirstOrDefault(r => r.Visible && ReferenceEquals(r.Tag, selected));
+                if (row == null) return;
+                grid.CurrentCell = row.Cells[grid.Columns.GetFirstColumn(DataGridViewElementStates.Visible).Index];
+                row.Selected = true;
+            }
+            finally
+            {
+                rendering = false;
+                CurrentChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
 
         /// <summary>Находит ближайший видимый сосед заголовка по пользовательскому порядку, не по индексу поля.</summary>
@@ -274,6 +382,8 @@ namespace time_schedule
             ImportMode = import; canEdit = editable;
             grid.Columns[0].HeaderText = import ? "Вкл." : "Выбор";
             if (grid.Columns.Contains("source")) grid.Columns["source"].Visible = import;
+            for (int i = 0; i < columns.Length; i++)
+                if (columns[i].ListOnly) grid.Columns[i + 1].Visible = !import;
             LayoutSearches();
             for (int i = 1; i <= columns.Length; i++)
                 grid.Columns[i].ReadOnly = true;
@@ -368,6 +478,31 @@ namespace time_schedule
             }
             UpdateHeaderHeight();
             LayoutSearches();
+            if (showMainTag != null && !DesignMode) LoadMainTagPreference();
+            RequestWindowWidth();
+        }
+
+        /// <summary>Запрашивает расширение общего окна после завершения текущего цикла компоновки.</summary>
+        private void RequestWindowWidth()
+        {
+            if (DesignMode || widthFitPending || closing || !IsHandleCreated || IsDisposed || Disposing) return;
+            widthFitPending = true;
+            BeginInvoke(new Action(ApplyWindowWidthRequest));
+        }
+
+        /// <summary>Передаёт родительскому окну требуемую ширину после завершения компоновки таблицы.</summary>
+        private void ApplyWindowWidthRequest()
+        {
+            widthFitPending = false;
+            if (closing || IsDisposed || Disposing || !Visible) return;
+            Form owner = FindForm();
+            if (owner == null || owner.IsDisposed || owner.Disposing || owner.WindowState != FormWindowState.Normal ||
+                owner.FormBorderStyle == FormBorderStyle.FixedDialog || owner.FormBorderStyle == FormBorderStyle.FixedSingle) return;
+            owner.PerformLayout();
+            int reserve = Math.Max(FilterWidthReserve, (int)Math.Ceiling(FilterWidthReserve * grid.DeviceDpi / 96.0));
+            int desired = owner.Width + Math.Max(0, RequiredGridWidth() + reserve - grid.ClientSize.Width);
+            UnifiedWindowForm.ExpandForTable(owner, desired);
+            LayoutSearches();
         }
 
         /// <summary>Подбирает начальный размер окна по восстановленной раскладке столбцов и строк, не выходя за рабочую область экрана.</summary>
@@ -456,22 +591,43 @@ namespace time_schedule
             try
             {
                 string file = LayoutPath();
-                if (!File.Exists(file)) return;
                 int index = 0;
                 var seen = new HashSet<string>();
-                foreach (string line in File.ReadAllLines(file, Encoding.UTF8))
+                foreach (string line in File.Exists(file) ? File.ReadAllLines(file, Encoding.UTF8) : Array.Empty<string>())
                 {
                     string[] parts = line.Split('|');
                     int width;
-                    if (parts.Length != 2 || !grid.Columns.Contains(parts[0]) || !seen.Add(parts[0])) continue;
+                    if ((parts.Length != 2 && !(customizableColumns && parts.Length == 3)) ||
+                        !grid.Columns.Contains(parts[0]) || !seen.Add(parts[0])) continue;
                     var column = grid.Columns[parts[0]];
                     column.DisplayIndex = index++;
                     if ((layoutKey != null || column.Index == NameColumn) && int.TryParse(parts[1], out width) &&
                         width >= column.MinimumWidth && width <= 2000) column.Width = width;
+                    if (customizableColumns && column.Index > 0 && parts.Length == 3 &&
+                        !columns[column.Index - 1].AlwaysVisible && bool.TryParse(parts[2], out bool visible))
+                    {
+                        if (visible) ShowColumn(column.Name); else HideColumn(column.Name);
+                    }
                 }
+                PlaceNewColumn(seen, "Tags", "Name");
+                PlaceNewColumn(seen, "Comment", "Tags");
+                PlaceNewColumn(seen, "Dependency", "Previous");
+                PlaceNewColumn(seen, "DateJournal", "Finish");
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is ArgumentException)
             { Trace.TraceWarning("Настройки столбцов: " + ex); }
+        }
+
+        /// <summary>При первом появлении столбца размещает его рядом со связанным полем, не ломая сохранённый порядок остальных.</summary>
+        /// <param name="seen">Ключи прежней раскладки.</param>
+        /// <param name="key">Новый столбец.</param>
+        /// <param name="after">Предшествующий столбец.</param>
+        private void PlaceNewColumn(HashSet<string> seen, string key, string after)
+        {
+            if (seen.Contains(key) || !grid.Columns.Contains(key) || !grid.Columns.Contains(after)) return;
+            var column = grid.Columns[key];
+            int target = grid.Columns[after].DisplayIndex;
+            column.DisplayIndex = target + (column.DisplayIndex > target ? 1 : 0);
         }
 
         /// <summary>Сохраняет только геометрию интерфейса, без изменения данных задач.</summary>
@@ -485,13 +641,15 @@ namespace time_schedule
                 try
                 {
                     var lines = grid.Columns.Cast<DataGridViewColumn>().OrderBy(c => c.DisplayIndex)
-                        .Select(c => c.Name + "|" + c.Width.ToString(CultureInfo.InvariantCulture));
+                        .Select(c => c.Name + "|" + c.Width.ToString(CultureInfo.InvariantCulture) +
+                            (customizableColumns ? "|" + c.Visible.ToString() : ""));
                     File.WriteAllText(LayoutPath(), string.Join("\r\n", lines) + "\r\n", new UTF8Encoding(true));
                 }
                 catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is System.Security.SecurityException || ex is ArgumentException)
                 { Trace.TraceWarning("Сохранение столбцов: " + ex); }
                 layoutDirty = false;
             }
+            if (disposing && showMainTag != null) TableDisplayPreferences.Changed -= ApplyMainTagPreference;
             if (disposing && grid != null && !closing && !grid.IsDisposed) PrepareToClose();
             base.Dispose(disposing);
         }
@@ -517,17 +675,111 @@ namespace time_schedule
         private void ShowColumnFilter(int index)
         {
             grid.EndEdit();
-            var values = Items.Select(r => CellText(r, index)).Distinct().ToArray();
+            filters.TryGetValue(index, out TaskColumnCriterion old);
+            bool tagged = index > 0 && index == MainTagColumn && (old?.TaggedNameCriterion ?? mainTagVisible);
+            var values = Items.Select(r => CellText(r, index, tagged)).Distinct().ToArray();
             if (index == ProjectColumn) { ShowProjectFilter(values); return; }
-            TaskColumnCriterion old;
-            filters.TryGetValue(index, out old);
             var kind = Kind(index);
-            using (var dialog = new TaskColumnFilter(grid.Columns[index].HeaderText, values, old, kind))
+            if (kind == TaskFilterKind.Tags)
+                values = values.SelectMany(v => string.IsNullOrEmpty(v) ? new[] { "" } : TaskMetadata.TagsFromText(v))
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            if (kind == TaskFilterKind.Predecessors)
+            {
+                values = values.SelectMany(TaskMetadata.PredecessorFilterValues).Distinct().ToArray();
+                if (TryChoosePredecessorFilter(values, old, out TaskColumnCriterion selected, out bool applied))
+                {
+                    if (applied)
+                    {
+                        if (selected == null) filters.Remove(index); else filters[index] = selected;
+                        ApplyFilters();
+                    }
+                    return;
+                }
+            }
+            ShowValueFilter(index, values, old, kind, tagged);
+        }
+
+        /// <summary>Открывает общий редактор значений с сохранением режима имени, в котором был установлен фильтр.</summary>
+        /// <param name="index">Логический индекс столбца.</param>
+        /// <param name="values">Доступные значения.</param>
+        /// <param name="old">Ранее подтверждённый критерий.</param>
+        /// <param name="kind">Тип фильтра.</param>
+        /// <param name="tagged">Режим представления имён.</param>
+        private void ShowValueFilter(int index, string[] values, TaskColumnCriterion old, TaskFilterKind kind, bool tagged)
+        {
+            string title = grid.Columns[index].HeaderText;
+            if (index > 0 && index == MainTagColumn && tagged != mainTagVisible)
+                title += tagged ? " (с основным тегом)" : " (без основного тега)";
+            using (var dialog = new TaskColumnFilter(title, values, old, kind))
             {
                 if (dialog.ShowDialog(FindForm()) != DialogResult.OK) return;
-                if (dialog.Filter == null) filters.Remove(index); else filters[index] = dialog.Filter;
+                if (dialog.Filter == null) filters.Remove(index);
+                else
+                {
+                    if (index > 0 && index == MainTagColumn) dialog.Filter.TaggedNameCriterion = tagged;
+                    filters[index] = dialog.Filter;
+                }
                 ApplyFilters();
             }
+        }
+
+        /// <summary>Дополнительные строки полного снимка, например задачи других исполнителей.</summary>
+        internal Func<IEnumerable<T>> PredecessorFilterSource { get; set; }
+        /// <summary>Создаёт независимую таблицу той же схемы для выбора по реквизитам.</summary>
+        protected virtual SharedTaskTable<T> CreatePredecessorFilterTable() => null;
+        /// <summary>Копирует строку без изменения её отметки в исходной таблице.</summary>
+        protected virtual T CopyPredecessorFilterRow(T row) => throw new NotSupportedException();
+
+        /// <summary>Создаёт строку отсутствующей связи для общей выборки и фильтров.</summary>
+        protected virtual T CreateEmptyPredecessorFilterRow() => throw new NotSupportedException();
+
+        /// <summary>Скрывает колонку вместе с её поиском и критерием; используется в таблице выбора предшественников.</summary>
+        /// <param name="key">Семантический ключ колонки.</param>
+        internal void HideColumn(string key)
+        {
+            if (!grid.Columns.Contains(key)) return;
+            var column = grid.Columns[key];
+            int i = column.Index;
+            filters.Remove(i); dateSearches.Remove(i);
+            if (searches[i] != null) searches[i].Text = "";
+            column.Visible = false;
+            LayoutSearches();
+        }
+
+        /// <summary>Включает применимый к конкретному потребителю столбец.</summary>
+        internal void ShowColumn(string key)
+        {
+            if (!grid.Columns.Contains(key)) return;
+            grid.Columns[key].Visible = true;
+            LayoutSearches();
+        }
+
+        /// <summary>Открывает выбор только встречающихся в столбце номеров, дополняя их реквизитами из снимка.</summary>
+        /// <param name="values">Разобранные значения фильтруемого столбца, включая отсутствие связи.</param>
+        /// <param name="previous">Прежний критерий.</param>
+        /// <param name="result">Подтверждённый или исходный критерий.</param>
+        /// <param name="applied">Пользователь подтвердил выбор.</param>
+        /// <returns>True, если для данной таблицы доступен табличный выбор.</returns>
+        private bool TryChoosePredecessorFilter(string[] values, TaskColumnCriterion previous, out TaskColumnCriterion result, out bool applied)
+        {
+            result = previous; applied = false;
+            var selection = CreatePredecessorFilterTable();
+            if (selection == null) return false;
+            selection.ProjectTree = ProjectTree;
+            using (selection)
+            {
+                var observed = new HashSet<string>(values, StringComparer.Ordinal);
+                var rows = Items.Concat(PredecessorFilterSource?.Invoke() ?? Enumerable.Empty<T>())
+                    .Where(r => observed.Contains(CellText(r, 1)) && long.TryParse(CellText(r, 1), out long n) && n > 0)
+                    .GroupBy(r => CellText(r, 1)).Select(g => CopyPredecessorFilterRow(g.First())).ToList();
+                if (observed.Contains("0")) rows.Insert(0, CreateEmptyPredecessorFilterRow());
+                using (var dialog = new PredecessorColumnFilter<T>(selection, rows.ToArray(), r => CellText(r, 1), r => CellText(r, 2), setChecked, values, previous))
+                {
+                    applied = dialog.ShowDialog(FindForm()) == DialogResult.OK;
+                    if (applied) result = dialog.Filter;
+                }
+            }
+            return true;
         }
 
         /// <summary>Применяет выбранное поддерево как независимый критерий, не меняя задачи или справочник.</summary>
@@ -552,8 +804,78 @@ namespace time_schedule
         }
 
         /// <summary>Возвращает отображаемое значение, а не зачёркнутый текст.</summary>
-        private string CellText(T row, int index) => index == 0 ? (isChecked(row) ? "Да" : "Нет") :
-            columns[index - 1].Value(row) ?? "";
+        private string CellText(T row, int index) => CellText(row, index, mainTagVisible);
+
+        /// <summary>Получает подпись в заданном режиме независимо от исходного редактируемого значения.</summary>
+        /// <param name="row">Строка независимого черновика.</param>
+        /// <param name="index">Логический индекс столбца.</param>
+        /// <param name="tagged">Использовать представление с основным тегом при наличии.</param>
+        private string CellText(T row, int index, bool tagged) => index == 0 ? (isChecked(row) ? "Да" : "Нет") :
+            (tagged && columns[index - 1].TaggedName != null ? columns[index - 1].TaggedName(row) : columns[index - 1].Value(row)) ?? "";
+
+        /// <summary>Показывает исходное имя с тем же представлением, не создавая ложного изменения при включении префикса.</summary>
+        /// <param name="row">Строка источника.</param>
+        /// <param name="index">Индекс поля, исключая выбор.</param>
+        private string BeforeText(T row, int index)
+        {
+            var column = columns[index - 1];
+            string before = column.Before(row) ?? "";
+            if (!mainTagVisible || column.TaggedName == null || before.Length == 0) return before;
+            if (before == column.Value(row)) return CellText(row, index);
+            return column.TaggedBeforeName?.Invoke(row) ?? before;
+        }
+
+        /// <summary>Размещает персональную отметку непосредственно над таблицей, отдельно от календаря.</summary>
+        private void AddMainTagControl()
+        {
+            var bar = new Panel { Dock = DockStyle.Top, Height = 28 };
+            showMainTag = new CheckBox { Text = "Показывать основной тег в наименовании", AutoSize = true, Location = new Point(4, 4) };
+            bar.Controls.Add(showMainTag); Controls.Add(bar);
+            showMainTag.CheckedChanged += ChangeMainTagPreference;
+        }
+
+        /// <summary>Восстанавливает пользовательский режим и подписывает таблицу до её освобождения.</summary>
+        private void LoadMainTagPreference()
+        {
+            try { TableDisplayPreferences.Load(); }
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex)) { Trace.TraceWarning("Настройка тегов таблицы: " + ex); }
+            TableDisplayPreferences.Changed -= ApplyMainTagPreference;
+            TableDisplayPreferences.Changed += ApplyMainTagPreference;
+            ApplyMainTagPreference(null, EventArgs.Empty);
+        }
+
+        /// <summary>Сохраняет настройку только по действию пользователя и не меняет календарь.</summary>
+        private void ChangeMainTagPreference(object sender, EventArgs e)
+        {
+            if (showMainTag.Checked == mainTagVisible) return;
+            try { TableDisplayPreferences.SetShowMainTag(showMainTag.Checked); }
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex))
+            {
+                Trace.TraceWarning("Настройка тегов таблицы: " + ex);
+                showMainTag.Checked = mainTagVisible;
+                ThemedMessageBox.Show(FindForm(), "Не удалось сохранить настройку основного тега: " + ex.Message);
+            }
+        }
+
+        /// <summary>Согласует все открытые таблицы, сохраняя отобранные строки и исходные поля задачи.</summary>
+        private void ApplyMainTagPreference(object sender, EventArgs e)
+        {
+            if (closing || IsDisposed || Disposing || mainTagVisible == TableDisplayPreferences.ShowMainTag) return;
+            mainTagVisible = TableDisplayPreferences.ShowMainTag;
+            showMainTag.Checked = mainTagVisible;
+            try
+            {
+                RefreshItems();
+                if (grid.SortedColumn?.Index == MainTagColumn && grid.SortOrder != SortOrder.None)
+                    grid.Sort(grid.Columns[MainTagColumn], grid.SortOrder == SortOrder.Ascending ? ListSortDirection.Ascending : ListSortDirection.Descending);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
+            {
+                Trace.TraceWarning("Обновление основного тега таблицы: " + ex);
+                if (!closing && !IsDisposed && !Disposing)
+                    ThemedMessageBox.Show(FindForm(), "Не удалось обновить отображение основного тега. Повторно откройте таблицу. " + ex.Message);
+            }
+        }
 
         /// <summary>Устанавливает модель таблицы без публикации и без потери отображаемых фильтров.</summary>
         /// <param name="rows">Независимые черновики отображаемого набора.</param>
@@ -574,6 +896,11 @@ namespace time_schedule
             }
             finally { rendering = false; }
             ApplyFilters();
+            if (!initialContentFitRequested && Items.Count > 0)
+            {
+                initialContentFitRequested = true;
+                RequestWindowWidth();
+            }
         }
 
         /// <summary>Обновляет независимые адаптеры строк с устойчивыми ключами, сохраняя сортировку и область просмотра.</summary>
@@ -641,8 +968,10 @@ namespace time_schedule
                 {
                     if (grid.IsCurrentCellInEditMode && visual.Cells[i + 1] == grid.CurrentCell) continue;
                     var column = columns[i];
-                    string before = column.Before(row), after = CellText(row, i + 1);
-                    visual.Cells[i + 1].Value = after;
+                    string before = BeforeText(row, i + 1), after = CellText(row, i + 1);
+                    visual.Cells[i + 1].Value = column.Kind == TaskFilterKind.Tags
+                        ? string.Join("; ", TaskMetadata.TagsFromText(after)) :
+                        column.Key == "Comment" ? after.Replace("\r", "").Replace("\n", " ") : after;
                     visual.Cells[i + 1].ToolTipText = column.Error(row) || column.Information(row) ? column.Diagnostic(row) :
                         column.Calculated(row) ? "Рассчитано: " + after :
                         !string.IsNullOrEmpty(before) && before != after ? before + " → " + after :
@@ -675,10 +1004,12 @@ namespace time_schedule
         private int PreferredInitialWidth(DataGridViewColumn column, Graphics graphics)
         {
             int index = column.Index;
+            if (!ImportMode && index > 0 && index <= columns.Length && columns[index - 1].CompactWidth)
+                return Math.Max(column.MinimumWidth, columns[index - 1].Width);
             Font headerFont = column.HeaderCell.InheritedStyle.Font ?? grid.Font;
             Font cellFont = column.InheritedStyle.Font ?? grid.Font;
             int limit = Kind(index) == TaskFilterKind.Date ? 180 : ImportMode && grid.Columns[index].Name == "error" ? 320 : MaximumInitialWidth;
-            int width = Wrapped(index) ? column.MinimumWidth : MeasureTextWidth(graphics, column.HeaderText, headerFont) +
+            int width = index > 0 && columns[index - 1].Wrap ? column.MinimumWidth : MeasureTextWidth(graphics, column.HeaderText, headerFont) +
                 (column.SortMode == DataGridViewColumnSortMode.NotSortable ? 12 : 26);
             if (index == 0) return Math.Max(column.MinimumWidth, width);
             int extra = Kind(index) == TaskFilterKind.Color ? 28 : 10;
@@ -709,7 +1040,8 @@ namespace time_schedule
 
         /// <summary>Проверяет возможность редактирования логического столбца.</summary>
         /// <param name="column">Логический индекс столбца.</param>
-        private bool CanEditField(int column) => canEdit && column >= 1 && column <= columns.Length && columns[column - 1].Editable && (ImportMode || column != 1);
+        private bool CanEditField(int column) => canEdit && column >= 1 && column <= columns.Length &&
+            grid.Columns[column].Visible && columns[column - 1].Editable && (ImportMode || column != 1);
 
         /// <summary>Открывает отдельный редактор значения, не изменяя черновик до подтверждения.</summary>
         /// <param name="rowIndex">Индекс строки таблицы.</param>
@@ -730,6 +1062,9 @@ namespace time_schedule
             if (targets.Length == 0) { ThemedMessageBox.Show(FindForm(), "Отметьте видимые задачи флажками."); return; }
             EditRows(targets, column - 1);
         }
+
+        /// <summary>Позволяет открыть подробности неизменяемого поля, независимо от прав редактирования.</summary>
+        protected virtual bool OpenReadOnlyCell(T row, string key) => false;
 
         /// <summary>Открывает редактор, предоставленный адаптером данных.</summary>
         protected abstract void EditRows(T[] rows, int field);
@@ -793,7 +1128,9 @@ namespace time_schedule
         }
 
         /// <summary>Меняет флажки переданных строк, не затрагивая скрытые при групповых командах.</summary>
-        private void SetChecked(IEnumerable<T> rows, bool value)
+        /// <param name="rows">Строки этой таблицы, без учёта их текущей видимости.</param>
+        /// <param name="value">Новое состояние отметки.</param>
+        internal void SetChecked(IEnumerable<T> rows, bool value)
         {
             FinishEdit();
             foreach (var row in rows.ToArray())
@@ -864,7 +1201,8 @@ namespace time_schedule
                 DateTime exactDate;
                 if (dateSearches.TryGetValue(i, out exactDate) && value != TaskTableRow.DateText(exactDate)) return false;
                 TaskColumnCriterion match;
-                if (filters.TryGetValue(i, out match) && !match.Matches(value)) return false;
+                if (filters.TryGetValue(i, out match) && !match.Matches(match.TaggedNameCriterion.HasValue
+                    ? CellText(row, i, match.TaggedNameCriterion.Value) : value)) return false;
             }
             return true;
         }
@@ -887,8 +1225,13 @@ namespace time_schedule
                     dateSearches.ContainsKey(i) || (i == ProjectColumn && projectFilter != null);
                 if (dateButtons.ContainsKey(i)) UpdateDateButton(i);
                 filterButtons[i].Text = active ? "●" : "▾";
-                hints.SetToolTip(filterButtons[i], (active ? "Активный фильтр: " : "Фильтр: ") + grid.Columns[i].HeaderText);
+                string title = grid.Columns[i].HeaderText;
+                if (filters.TryGetValue(i, out TaskColumnCriterion criterion) && criterion.TaggedNameCriterion.HasValue &&
+                    criterion.TaggedNameCriterion.Value != mainTagVisible)
+                    title += criterion.TaggedNameCriterion.Value ? " (значения с основным тегом)" : " (значения без основного тега)";
+                hints.SetToolTip(filterButtons[i], (active ? "Активный фильтр: " : "Фильтр: ") + title);
             }
+            if (!hasSelection) { count.Text = "Всего: " + Items.Count + "   Видно: " + VisibleItems.Count(); return; }
             int selected = CheckedVisibleItems.Count(), hidden = CheckedItems.Count() - selected;
             count.Text = "Всего: " + Items.Count + "   Видно: " + VisibleItems.Count() + "   Выбрано: " + selected +
                 (hidden > 0 ? "   Скрыто выбранных: " + hidden : "");
@@ -920,26 +1263,46 @@ namespace time_schedule
         /// <summary>Отложенная справка не конкурирует с нативной подсказкой DataGridView.</summary>
         private void ShowHeaderHelp(object sender, MouseEventArgs e)
         {
-            int index = closing || Control.MouseButtons != MouseButtons.None ? -1 : HeaderHelpIndex(e.Location);
-            if (index == helpColumn) return;
+            int row = -1;
+            int index = closing || Control.MouseButtons != MouseButtons.None ? -1 : HelpIndex(e.Location, out row);
+            if (index == helpColumn && row == helpRow) return;
             HideHeaderHelp();
             if (index < 0) return;
-            helpColumn = index;
+            helpColumn = index; helpRow = row;
             grid.ShowCellToolTips = false;
             headerHelpTimer.Start();
+        }
+
+        /// <summary>Находит информационный заголовок либо ячейку с тематическими подробностями.</summary>
+        /// <param name="point">Положение указателя в координатах таблицы.</param>
+        /// <param name="row">Строка ячейки или -1 для заголовка.</param>
+        private int HelpIndex(Point point, out int row)
+        {
+            row = -1;
+            int header = HeaderHelpIndex(point);
+            if (header >= 0) return header;
+            var hit = grid.HitTest(point.X, point.Y);
+            if (hit.Type != DataGridViewHitTestType.Cell || hit.ColumnIndex <= 0 ||
+                hit.ColumnIndex > columns.Length || hit.RowIndex < 0 || hit.RowIndex >= grid.Rows.Count) return -1;
+            if (grid.Rows[hit.RowIndex].Tag is T value && !string.IsNullOrEmpty(columns[hit.ColumnIndex - 1].Detail?.Invoke(value)))
+            { row = hit.RowIndex; return hit.ColumnIndex; }
+            return -1;
         }
 
         /// <summary>Проверяет актуальное положение мыши непосредственно перед показом.</summary>
         private void ShowHeaderHelpNow()
         {
             headerHelpTimer.Stop();
-            if (closing || grid.IsDisposed || Control.MouseButtons != MouseButtons.None || helpColumn < 0 || HeaderHelpIndex(grid.PointToClient(Control.MousePosition)) != helpColumn)
+            if (closing || grid.IsDisposed || Control.MouseButtons != MouseButtons.None || helpColumn < 0 ||
+                HelpIndex(grid.PointToClient(Control.MousePosition), out int row) != helpColumn || row != helpRow)
             { HideHeaderHelp(); return; }
             try
             {
-                Rectangle header = grid.GetCellDisplayRectangle(helpColumn, -1, true);
-                ThemeToolTips.ShowHelp(headerHelp, grid, columns[helpColumn - 1].Title, columns[helpColumn - 1].Hint,
-                    new Point(Math.Max(0, header.Left), header.Bottom + 3));
+                Rectangle cell = grid.GetCellDisplayRectangle(helpColumn, helpRow, true);
+                var column = columns[helpColumn - 1];
+                string description = helpRow < 0 ? column.Hint : column.Detail((T)grid.Rows[helpRow].Tag);
+                ThemeToolTips.ShowHelp(headerHelp, grid, column.Title, description,
+                    new Point(Math.Max(0, cell.Left), cell.Bottom + 3));
             }
             catch (Exception ex) when (ex is InvalidOperationException || ex is ArgumentException)
             { Trace.TraceWarning("Подсказка столбца: " + ex); HideHeaderHelp(); }
@@ -950,7 +1313,7 @@ namespace time_schedule
         {
             headerHelpTimer?.Stop();
             if (helpColumn < 0) return;
-            helpColumn = -1;
+            helpColumn = helpRow = -1;
             if (!grid.IsDisposed && !grid.Disposing)
             {
                 if (grid.IsHandleCreated) headerHelp?.Hide(grid);
@@ -977,26 +1340,39 @@ namespace time_schedule
                 Math.Max(header.Top + HeaderTextInsetY, wrapped ? button.Top - 1 : header.Bottom - HeaderTextInsetY));
         }
 
-        /// <summary>Пересчитывает высоту по фактической ширине многострочного заголовка, не меняя ширину столбцов.</summary>
+        /// <summary>Пересчитывает высоту и размещение сортировки для всех видимых заголовков при изменении ширины.</summary>
         private void UpdateHeaderHeight()
         {
             if (closing || IsDisposed || Disposing || grid.IsDisposed || grid.Disposing) return;
+            if (grid.Columns.Count != columns.Length + 1) return;
+            wrappedHeaders.Clear();
             int height = grid.Font.Height * 2 + 8;
             foreach (DataGridViewColumn column in grid.Columns)
             {
-                if (!column.Visible || !Wrapped(column.Index)) continue;
+                if (!column.Visible || column.Index == 0) continue;
                 Font font = column.HeaderCell.InheritedStyle.Font ?? grid.Font;
-                var bounds = HeaderTextBounds(new Rectangle(0, 0, column.Width, 32768), true);
-                Size proposed = new Size(Math.Max(1, bounds.Width), bounds.Height);
-                Size measured;
-                if (grid.IsHandleCreated)
-                    using (var graphics = grid.CreateGraphics())
-                        measured = TextRenderer.MeasureText(graphics, column.HeaderText, font, proposed, WrappedHeaderFlags);
-                else measured = TextRenderer.MeasureText(column.HeaderText, font, proposed, WrappedHeaderFlags);
-                height = Math.Max(height, measured.Height + 2 * HeaderTextInsetY + WrappedSortHeight);
+                int measured = MeasureHeaderHeight(column, font);
+                if (measured > 0) height = Math.Max(height, measured);
             }
             height = Math.Min(32768, height);
             if (grid.ColumnHeadersHeight != height) grid.ColumnHeadersHeight = height;
+            grid.Invalidate();
+        }
+
+        /// <summary>Выбирает однострочную или многострочную область текста по текущей ширине, сохраняя явный перенос.</summary>
+        /// <param name="column">Видимый столбец.</param>
+        /// <param name="font">Фактический шрифт заголовка.</param>
+        private int MeasureHeaderHeight(DataGridViewColumn column, Font font)
+        {
+            int oneLineWidth = HeaderTextBounds(new Rectangle(0, 0, column.Width, 100), false).Width;
+            bool explicitWrap = columns[column.Index - 1].Wrap || column.HeaderText.Contains("\n");
+            if (!explicitWrap && TextRenderer.MeasureText(column.HeaderText, font,
+                Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width <= oneLineWidth) return 0;
+            wrappedHeaders.Add(column.Index);
+            var bounds = HeaderTextBounds(new Rectangle(0, 0, column.Width, 32768), true);
+            Size proposed = new Size(Math.Max(1, bounds.Width), bounds.Height);
+            Size measured = TextRenderer.MeasureText(column.HeaderText, font, proposed, WrappedHeaderFlags);
+            return measured.Height + 2 * HeaderTextInsetY + WrappedSortHeight;
         }
 
         /// <summary>Проверяет попадание в нарисованную пиктограмму на фактически видимом заголовке при любом порядке столбцов.</summary>
@@ -1053,7 +1429,12 @@ namespace time_schedule
         private void CellMouseDoubleClick(object sender, DataGridViewCellMouseEventArgs e)
         {
             if (closing || rendering || e.Button != MouseButtons.Left) return;
-            if (e.RowIndex >= 0) { EditCell(e.RowIndex, e.ColumnIndex); return; }
+            if (e.RowIndex >= 0)
+            {
+                if (e.ColumnIndex > 0 && e.ColumnIndex <= columns.Length && e.RowIndex < grid.Rows.Count &&
+                    grid.Rows[e.RowIndex].Tag is T row && OpenReadOnlyCell(row, columns[e.ColumnIndex - 1].Key)) return;
+                EditCell(e.RowIndex, e.ColumnIndex); return;
+            }
             if (e.ColumnIndex < 0 || IsSortButton(e)) return;
             Rectangle full = grid.GetCellDisplayRectangle(e.ColumnIndex, -1, false);
             Point point = grid.PointToClient(Cursor.Position);
@@ -1111,7 +1492,13 @@ namespace time_schedule
             if (first == null || second == null) return;
             string a = CellText(first, e.Column.Index);
             string b = CellText(second, e.Column.Index);
-            e.SortResult = CompareValues(a, b); e.Handled = true;
+            e.SortResult = Kind(e.Column.Index) == TaskFilterKind.Tags
+                ? StringComparer.CurrentCultureIgnoreCase.Compare(TaskMetadata.TagsFromText(a).FirstOrDefault() ?? "",
+                    TaskMetadata.TagsFromText(b).FirstOrDefault() ?? "")
+                : Kind(e.Column.Index) == TaskFilterKind.Predecessors
+                    ? CompareValues(TaskMetadata.PredecessorFilterValues(a).First(), TaskMetadata.PredecessorFilterValues(b).First())
+                    : CompareValues(a, b);
+            e.Handled = true;
         }
 
         /// <summary>Сравнение используется и для сортировки, и для границ фильтра.</summary>
@@ -1119,10 +1506,7 @@ namespace time_schedule
         {
             long an, bn; DateTime ad, bd;
             if (long.TryParse(a, out an) && long.TryParse(b, out bn)) return an.CompareTo(bn);
-            if (DateTime.TryParseExact(a, "dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out ad) &&
-                DateTime.TryParseExact(b, "dd.MM.yyyy", System.Globalization.CultureInfo.InvariantCulture,
-                System.Globalization.DateTimeStyles.None, out bd)) return ad.CompareTo(bd);
+            if (TaskColumnCriterion.TryTimestamp(a, out ad) && TaskColumnCriterion.TryTimestamp(b, out bd)) return ad.CompareTo(bd);
             return string.Compare(a, b, StringComparison.CurrentCultureIgnoreCase);
         }
 
@@ -1138,13 +1522,14 @@ namespace time_schedule
             if (row == null) return;
             int i = e.ColumnIndex - 1;
             var column = columns[i];
-            string old = column.Before(row) ?? "", value = column.Value(row) ?? "";
+            string old = BeforeText(row, i + 1), value = CellText(row, i + 1);
             bool changed = old != value && old.Length > 0;
             bool error = column.Error(row);
             bool calculated = column.Calculated(row);
             bool information = column.Information(row);
             bool selected = (e.State & DataGridViewElementStates.Selected) != 0;
-            if (!changed && !error && !calculated && !information && value == Convert.ToString(e.FormattedValue) && column.Kind != TaskFilterKind.Color) return;
+            if (!changed && !error && !calculated && !information && value == Convert.ToString(e.FormattedValue) && column.Kind != TaskFilterKind.Color &&
+                column.Kind != TaskFilterKind.Tags && column.Key != "Comment") return;
             bool focus = ThemeDataControls.HasGridFocusOutline(grid, e);
             var parts = e.PaintParts & ~DataGridViewPaintParts.ContentForeground;
             if (focus) parts &= ~DataGridViewPaintParts.Focus;
@@ -1160,6 +1545,16 @@ namespace time_schedule
                 selected ? e.CellStyle.SelectionForeColor : e.CellStyle.ForeColor;
             const TextFormatFlags flags = TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.PreserveGraphicsClipping;
             Font cellFont = e.CellStyle.Font ?? grid.Font;
+            if (column.Kind == TaskFilterKind.Tags)
+            {
+                old = string.Join("; ", TaskMetadata.TagsFromText(old));
+                value = string.Join("; ", TaskMetadata.TagsFromText(value));
+            }
+            else if (column.Key == "Comment")
+            {
+                old = (old ?? "").Replace("\r", "").Replace("\n", " ");
+                value = (value ?? "").Replace("\r", "").Replace("\n", " ");
+            }
             if (changed)
             {
                 int half = rect.Height / 2;
@@ -1193,12 +1588,22 @@ namespace time_schedule
         internal int Width = 100, Minimum = 60;
         /// <summary>Режимы редактирования, переноса и проектного фильтра.</summary>
         internal bool Editable = true, Wrap, NameWidth, Project;
+        /// <summary>Столбец только списка задач до подключения маппинга Excel.</summary>
+        internal bool ListOnly;
+        /// <summary>В настраиваемой схеме задаёт начальную видимость и защищает обязательный столбец.</summary>
+        internal bool InitiallyHidden, AlwaysVisible;
         /// <summary>Выводит значок и развёрнутую тематическую справку вместо обычной подсказки заголовка.</summary>
         internal bool HelpMarker;
+        /// <summary>Ограничивает начальную ширину заданным размером в списке, не изменяя ручную настройку.</summary>
+        internal bool CompactWidth;
         /// <summary>Тип фильтра и визуального представления.</summary>
         internal TaskFilterKind Kind;
         /// <summary>Значение, прежнее значение и диагностика строки.</summary>
         internal Func<T, string> Value, Before = r => "", Diagnostic = r => "";
+        /// <summary>Необязательное представление имени задачи с основным тегом; редакторы пользуются прежними полями.</summary>
+        internal Func<T, string> TaggedName, TaggedBeforeName;
+        /// <summary>Развёрнутая тематическая подсказка для значения строки, если предусмотрена.</summary>
+        internal Func<T, string> Detail;
         /// <summary>Визуальные признаки проверки.</summary>
         internal Func<T, bool> Error = r => false, Calculated = r => false, Information = r => false;
     }
@@ -1208,35 +1613,80 @@ namespace time_schedule
     {
         /// <summary>Заголовки прежних полей в прежнем порядке.</summary>
         private static readonly string[] Headers = { "Номер", "Наименование", "Начало", "Окончание", "Раб. дни",
-            "Исполнитель", "Начать после №", "Проект", "Цвет", "Статус", "Приоритет" };
+            "Исполнитель", "Начать после №", "Проект", "Цвет", "Статус", "Приоритет", "Теги", "Комментарий", "Режим связи" };
         /// <summary>Исходные ширины, совместимые с R8.</summary>
-        private static readonly int[] Widths = { 90, 300, 100, 100, 85, 155, 60, 220, 110, 145, 90 };
+        private static readonly int[] Widths = { 90, 300, 100, 100, 85, 155, 85, 150, 110, 145, 90, 100, 120, 78 };
         /// <summary>Справочник исполнителей.</summary>
         internal string[] Persons { get; set; } = Array.Empty<string>();
         /// <summary>Открытие специализированного редактора проекта или цвета.</summary>
         internal event Action<int, TaskTableRow[]> SpecialEdit;
         /// <summary>Подтверждённое изменение значения.</summary>
         internal event Action<TaskTableRow[], int, string, TaskDateMode> EditRequested;
-        /// <summary>Сохраняет прежний конструктор для Designer.</summary>
-        public TaskTableControl() : base(BuildColumns(), r => r.Checked, (r, v) => r.Checked = v) { }
+        /// <summary>Открытие неизменяемого журнала из актуальной строки списка.</summary>
+        internal event Action<TaskTableRow> JournalRequested;
+        /// <summary>Сохраняет прежний конструктор для Designer и скрывает историю вне реального списка задач.</summary>
+        public TaskTableControl() : base(BuildColumns(), r => r.Checked, (r, v) => r.Checked = v) { HideColumn("DateJournal"); }
+        /// <summary>Создаёт независимую раскладку для окна выбора предшественников.</summary>
+        /// <param name="layoutKey">Имя отдельной конфигурации столбцов.</param>
+        internal TaskTableControl(string layoutKey) : base(BuildColumns(), r => r.Checked, (r, v) => r.Checked = v, layoutKey) { HideColumn("DateJournal"); }
+        /// <summary>Независимая схема общей таблицы без рекурсивного фильтра.</summary>
+        protected override SharedTaskTable<TaskTableRow> CreatePredecessorFilterTable() =>
+            new TaskTableControl("TaskTable.predecessorFilter.layout.txt");
+
+        /// <summary>Сохраняет отображаемые данные, в том числе результаты предпросмотра импорта.</summary>
+        protected override TaskTableRow CopyPredecessorFilterRow(TaskTableRow row)
+        {
+            var copy = row.CopyDraft();
+            copy.CopyPreview(row);
+            return copy;
+        }
+
+        /// <summary>Представляет отсутствие предшественников как строку с номером 0, без записи в базу.</summary>
+        protected override TaskTableRow CreateEmptyPredecessorFilterRow() =>
+            new TaskTableRow(new[] { "0", "Без предшественников" });
+
         /// <summary>Сопоставляет поля прежней модели с общей схемой.</summary>
         private static TableColumn<TaskTableRow>[] BuildColumns()
         {
             var result = Headers.Select((title, i) => new TableColumn<TaskTableRow> {
-                Key = ((TaskField)i).ToString(), Title = title, Width = Widths[i],
-                Minimum = i == 2 || i == 3 ? 76 : 60, NameWidth = i == 1, Wrap = i == 6, Project = i == 7,
-                Kind = i == 2 || i == 3 ? TaskFilterKind.Date : i == 0 || i == 4 || i == 6 || i == 10 ? TaskFilterKind.Number :
+                Key = ((TaskField)i).ToString(), Title = i == (int)TaskField.Dependency ? "Режим\r\nсвязи" : title, Width = Widths[i],
+                Minimum = i == 2 || i == 3 ? 76 : 60, NameWidth = i == 1, Wrap = i == 6 || i == (int)TaskField.Dependency, Project = i == 7,
+                CompactWidth = i == 7 || i == (int)TaskField.Tags || i == (int)TaskField.Comment ||
+                    i == (int)TaskField.Dependency || i == (int)TaskField.Previous,
+                HelpMarker = i == (int)TaskField.Previous || i == (int)TaskField.Dependency,
+                ListOnly = false,
+                Editable = true,
+                Kind = i == (int)TaskField.Tags ? TaskFilterKind.Tags : i == (int)TaskField.Previous ? TaskFilterKind.Predecessors : i == 2 || i == 3 ? TaskFilterKind.Date : i == 0 || i == 4 || i == 6 || i == 10 ? TaskFilterKind.Number :
                     i == 8 ? TaskFilterKind.Color : TaskFilterKind.Text,
                 Value = r => r.Display[i], Before = r => r.Before[i], Diagnostic = r => r.Error,
+                TaggedName = i == (int)TaskField.Name ? (Func<TaskTableRow, string>)(r =>
+                    TaskMetadata.NameWithMainTag(r.Display[i], TaskMetadata.TagsFromText(r.Display[(int)TaskField.Tags]))) : null,
+                TaggedBeforeName = i == (int)TaskField.Name ? (Func<TaskTableRow, string>)(r =>
+                    TaskMetadata.NameWithMainTag(r.Before[i], TaskMetadata.TagsFromText(r.Before[(int)TaskField.Tags]))) : null,
                 Error = r => r.SourceRow != 0 && r.ErrorFields.Contains((TaskField)i),
                 Calculated = r => r.SourceRow != 0 && r.CalculatedFields.Contains((TaskField)i),
-                Hint = i == 6 ? "Номер задачи, после завершения которой начинается данная задача." : null
+                Hint = i == (int)TaskField.Previous
+                    ? "Номера всех задач-предшественников. Начало возможно не раньше первого рабочего дня после наиболее позднего окончания.\r\n\r\nВыберите задачи флажками в окне выбора; поиск по номеру или наименованию. Несколько номеров отображаются через точку с запятой."
+                    : i == (int)TaskField.Dependency
+                    ? "Жёсткая — начало точно в первый рабочий день после последнего предшественника.\r\n\r\nМягкая — начало может быть позже; сдвиг происходит только при исчерпании резерва.\r\n\r\nРежим можно изменить в карточке задачи или в таблице." : null
             }).ToList();
             result.Add(new TableColumn<TaskTableRow> { Key = "action", Title = "Действие", Width = 125, Minimum = 5, Editable = false, Value = r => r.Action });
             result.Add(new TableColumn<TaskTableRow> { Key = "error", Title = "Проверка", Width = 260, Minimum = 5, Editable = false, Value = r => r.Error });
             result.Add(new TableColumn<TaskTableRow> { Key = "source", Title = "Строка Excel", Width = 95, Minimum = 5, Editable = false, Kind = TaskFilterKind.Number, Value = r => r.SourceRow == 0 ? "" : r.SourceRow.ToString() });
+            result.Add(new TableColumn<TaskTableRow> { Key = "DateJournal", Title = "Последнее\r\nизменение", Width = 140,
+                Editable = false, CompactWidth = true, Wrap = true, Kind = TaskFilterKind.Text,
+                Value = r => r.LatestJournal?.Change.Changes ?? "", Detail = r => r.LatestJournal?.Detail() });
             return result.ToArray();
         }
+
+        /// <summary>Открывает журнал реальной задачи по двойному щелчку, в том числе в режиме чтения.</summary>
+        protected override bool OpenReadOnlyCell(TaskTableRow row, string key)
+        {
+            if (key != "DateJournal" || row.Original == null || JournalRequested == null) return false;
+            JournalRequested(row);
+            return true;
+        }
+
         /// <summary>Открывает один диалог для заданного набора строк; номер допускается менять только индивидуально.</summary>
         /// <param name="rows">Редактируемые черновики.</param>
         /// <param name="field">Логический индекс поля.</param>
@@ -1244,7 +1694,8 @@ namespace time_schedule
         {
             if (IsClosing || rows.Length == 0) return;
             FinishEdit();
-            if (field == (int)TaskField.Project || field == (int)TaskField.Color)
+            if (field == (int)TaskField.Project || field == (int)TaskField.Color ||
+                field == (int)TaskField.Tags || field == (int)TaskField.Comment || !ImportMode && field == (int)TaskField.Previous)
             { SpecialEdit?.Invoke(field, rows); return; }
             var row = rows[0];
             string initial = row.CalculatedFields.Contains((TaskField)field) && string.IsNullOrWhiteSpace(row.Input[field])

@@ -32,7 +32,10 @@ namespace time_schedule
         private const int Magic = 0x31534754; // TGS1, little-endian
 
         /// <summary>Текущая версия компактного формата.</summary>
-        private const int Version = 1;
+        private const int Version = 2;
+
+        /// <summary>Прежний формат сегмента без дополнительных свойств.</summary>
+        private const int LegacyVersion = 1;
 
         /// <summary>Ограничение числа узлов в одной задаче для защиты от ошибочного ввода.</summary>
         private const int MaxNodesPerTask = 100000;
@@ -117,8 +120,11 @@ namespace time_schedule
             using (var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             using (var header = new BinaryReader(input, System.Text.Encoding.UTF8, true))
             {
-                if (header.ReadInt32() != Magic || header.ReadInt32() != Version)
-                    throw new InvalidDataException("Неподдерживаемый формат сегмента: " + path);
+                if (header.ReadInt32() != Magic)
+                    throw new InvalidDataException("Неизвестный формат сегмента: " + path);
+                int version = header.ReadInt32();
+                if (version != LegacyVersion && version != Version)
+                    throw new InvalidDataException("Неподдерживаемая версия сегмента: " + path);
                 using (var compression = new DeflateStream(input, CompressionMode.Decompress, true))
                 using (var hashing = captureSourceHashes ? new RecordHashingStream(compression) : null)
                 using (var reader = new BinaryReader(captureSourceHashes ? (Stream)hashing : compression,
@@ -134,7 +140,7 @@ namespace time_schedule
                         int ordinal = reader.ReadInt32();
                         if (ordinal < 0)
                             throw new InvalidDataException("Отрицательный индекс задачи: " + path);
-                        Task task = ReadTask(reader);
+                        Task task = ReadTask(reader, version);
                         result.Add(new CompactTaskRecord {
                             Ordinal = ordinal,
                             Item = task,
@@ -290,15 +296,18 @@ namespace time_schedule
             WriteNullableString(w, tree.GetName());
             IList<TreeNode> roots = tree.ListTreeNode;
             w.Write(roots != null);
-            if (roots == null) return;
-            w.Write(roots.Count);
-            int nodeCount = 0;
-            foreach (TreeNode node in roots)
-                WriteNode(w, node, 0, ref nodeCount);
+            if (roots != null)
+            {
+                w.Write(roots.Count);
+                int nodeCount = 0;
+                foreach (TreeNode node in roots)
+                    WriteNode(w, node, 0, ref nodeCount);
+            }
+            WriteMetadata(w, task);
         }
 
         /// <summary>Восстанавливает исходную публичную модель Task со всеми полями и деревом.</summary>
-        private static Task ReadTask(BinaryReader r)
+        private static Task ReadTask(BinaryReader r, int version)
         {
             TaskStatus status = (TaskStatus)r.ReadInt32();
             string name = ReadNullableString(r);
@@ -332,7 +341,34 @@ namespace time_schedule
                 for (int i = 0; i < count; i++)
                     tree.ListTreeNode.Add(ReadNode(r, 0, ref nodes));
             }
+            if (version >= Version) ReadMetadata(r, task);
             return task;
+        }
+
+        /// <summary>Записывает компактные свойства задачи; журнал остаётся за пределами сегмента.</summary>
+        private static void WriteMetadata(BinaryWriter w, Task task)
+        {
+            w.Write(task.PersistentId.ToByteArray());
+            w.Write(task.Tags.Count);
+            foreach (string tag in task.Tags) w.Write(tag);
+            w.Write(task.Comment);
+            w.Write((byte)task.DependencyMode);
+            w.Write(task.Predecessors.Count);
+            foreach (long number in task.Predecessors) w.Write(number);
+        }
+
+        /// <summary>Читает проверяемое расширение записи версии 2.</summary>
+        private static void ReadMetadata(BinaryReader r, Task task)
+        {
+            byte[] id = r.ReadBytes(16);
+            if (id.Length != 16) throw new EndOfStreamException("Неполный идентификатор задачи.");
+            var tags = new string[ReadCount(r, 100000, "тегов")];
+            for (int i = 0; i < tags.Length; i++) tags[i] = r.ReadString();
+            string comment = r.ReadString();
+            var mode = (TaskDependencyMode)r.ReadByte();
+            var predecessors = new long[ReadCount(r, 100000, "предшественников")];
+            for (int i = 0; i < predecessors.Length; i++) predecessors[i] = r.ReadInt64();
+            task.RestoreMetadata(new Guid(id), tags, comment, predecessors, mode);
         }
 
         /// <summary>Записывает значимые сериализуемые свойства TreeNode в исходном порядке обхода.</summary>

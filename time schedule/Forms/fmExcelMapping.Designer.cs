@@ -21,6 +21,8 @@ namespace time_schedule
         private NumericUpDown firstRow, headerRow, clearThrough;
         /// <summary>Настройка записи заголовков.</summary>
         private CheckBox headers, clearTail;
+        /// <summary>Дополнительная выгрузка полного журнала на отдельный лист.</summary>
+        private CheckBox exportJournal;
         /// <summary>Таблица смысловых назначений.</summary>
         private DataGridView mappings;
         /// <summary>Команды редактора и выборки.</summary>
@@ -88,6 +90,8 @@ namespace time_schedule
             templatePath = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, Height = 24, TextAlign = ContentAlignment.MiddleLeft };
             AddSetting(destinationModePanel, "Режим экспорта", writeMode);
             AddSetting(destinationModePanel, "Книга-шаблон", templatePath);
+            exportJournal = new CheckBox { Text = "Выгрузить журнал изменений отдельным листом", AutoSize = true };
+            AddSetting(destinationModePanel, "", exportJournal);
 
             exportOptions = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, WrapContents = true };
             headers = new CheckBox { Text = "Записать заголовки", AutoSize = true, Checked = true, Margin = new Padding(3, 8, 8, 3) };
@@ -101,7 +105,7 @@ namespace time_schedule
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = true,
                 EditMode = DataGridViewEditMode.EditOnEnter };
             var field = new DataGridViewComboBoxColumn { HeaderText = "Поле TimeSchedule", FillWeight = 42, FlatStyle = FlatStyle.Flat };
-            field.Items.AddRange(ExcelMapping.Labels);
+            field.Items.AddRange(System.Array.ConvertAll(ExcelMapping.VisibleFields, f => ExcelMapping.Labels[(int)f]));
             mappings.Columns.Add(field);
             mappings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Столбец (A–XFD)", FillWeight = 26 });
             mappings.Columns.Add(new DataGridViewTextBoxColumn { HeaderText = "Заголовок / пример", FillWeight = 65 });

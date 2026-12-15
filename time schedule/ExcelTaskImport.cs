@@ -17,6 +17,8 @@ namespace time_schedule
     {
         /// <summary>Номер строки листа.</summary>
         internal int Row;
+        /// <summary>Заголовок старой книги задаёт построчный формат тегов.</summary>
+        internal bool LegacyTagLines;
         /// <summary>Преобразованное описание новой задачи.</summary>
         internal BatchTaskSpec Spec;
         /// <summary>Исходные значения для отображения даже при ошибке преобразования.</summary>
@@ -119,8 +121,13 @@ namespace time_schedule
         {
             var result = new List<ExcelImportRow>();
             var columns = mapping.Columns.ToDictionary(c => c.Column, c => (int)c.Field);
-            if (mapping.IsStandard) columns.Remove(7);
+            if (mapping.IsStandard)
+            {
+                columns[6] = (int)TaskField.Previous; // Старые книги без нового заголовка.
+                foreach (int i in new[] { 7, 8, 9, 10 }) columns.Remove(i);
+            }
             int rowNumber = 0;
+            bool legacyTagLines = false;
             using (var reader = OpenXmlReader.Create(sheet))
                 while (reader.Read())
                 {
@@ -134,13 +141,39 @@ namespace time_schedule
                         foreach (var header in row.Elements<Cell>())
                         {
                             headerColumn = header.CellReference == null ? headerColumn + 1 : ColumnIndex(header.CellReference.Value);
-                            if (headerColumn == 7 && string.Equals(Display(CellValue(header, strings)).Trim(), "Проект",
-                                StringComparison.OrdinalIgnoreCase)) columns[7] = 7;
+                            string label = Display(CellValue(header, strings)).Trim();
+                            var configured = mapping.Columns.FirstOrDefault(c => c.Column >= 6 &&
+                                (headerColumn < 8 ? c.Column == headerColumn : c.Column >= 8) &&
+                                ExcelMapping.MatchesHeader(c, label));
+                            if (configured != null)
+                            {
+                                int field = (int)configured.Field;
+                                if (configured.Field == TaskField.Tags)
+                                    legacyTagLines = string.Equals(label, ExcelMapping.LegacyTagHeader, StringComparison.OrdinalIgnoreCase);
+                                if (columns.ContainsValue(field) && !columns.ContainsKey(headerColumn))
+                                    throw new InvalidDataException("Повторяющийся заголовок стандартного поля: " + label);
+                                columns[headerColumn] = field;
+                            }
                         }
+                        // Заголовки метаданных отличают новую книгу, даже если исходный XLSM сохранил старый заголовок G.
+                        if (columns.Values.Any(f => f == (int)TaskField.Tags || f == (int)TaskField.Comment || f == (int)TaskField.Dependency))
+                            columns[6] = (int)TaskField.PreviousList;
                         continue;
                     }
+                    if (!mapping.IsStandard && rowNumber < mapping.FirstRow && rowNumber == mapping.HeaderRow)
+                    {
+                        var tag = mapping.Columns.FirstOrDefault(c => c.Field == TaskField.Tags);
+                        int physical = -1;
+                        foreach (var header in row.Elements<Cell>())
+                        {
+                            physical = header.CellReference == null ? physical + 1 : ColumnIndex(header.CellReference.Value);
+                            if (tag != null && physical == tag.Column)
+                                legacyTagLines = string.Equals(Display(CellValue(header, strings)).Trim(), ExcelMapping.LegacyTagHeader,
+                                    StringComparison.OrdinalIgnoreCase);
+                        }
+                    }
                     if (rowNumber < mapping.FirstRow) continue;
-                    var values = new object[8]; var addresses = new string[8];
+                    var values = new object[ExcelMapping.Labels.Length]; var addresses = new string[ExcelMapping.Labels.Length];
                     foreach (var pair in columns) addresses[pair.Value] = ExcelMapping.Address(pair.Key, rowNumber);
                     int column = -1;
                     foreach (var cell in row.Elements<Cell>())
@@ -153,7 +186,7 @@ namespace time_schedule
                         result.Count >= 100000)
                         throw new InvalidDataException("Лист содержит слишком много данных. Разделите книгу на меньшие пакеты.");
                     var parsed = ParseCells(values, rowNumber, date1904, addresses);
-                    result.Add(parsed);
+                    parsed.LegacyTagLines = legacyTagLines; result.Add(parsed);
                     if (sampleCount > 0 && result.Count >= sampleCount) break;
                 }
             return result;
@@ -260,6 +293,9 @@ namespace time_schedule
             for (int i = 0; i < row.Values.Length; i++)
                 if (row.Addresses[i] == null) row.Values[i] = null;
             if (cells.Length > 7 && IsError(cells[7])) row.Errors.Add("H: ошибка значения проекта.");
+            foreach (TaskField field in new[] { TaskField.Tags, TaskField.Comment, TaskField.Dependency, TaskField.PreviousList })
+                if ((int)field < cells.Length && IsError(cells[(int)field]))
+                    row.Errors.Add((char)('A' + (int)field) + ": ошибка Excel.");
             for (int i = 0; i < row.Errors.Count; i++)
             {
                 string error = row.Errors[i];

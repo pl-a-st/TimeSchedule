@@ -45,6 +45,7 @@
             this.adminToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.проектToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.выбратьToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.chooseProjectDirectoryMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.создатьToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.задачиToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.importExcelMenuItem = new System.Windows.Forms.ToolStripMenuItem();
@@ -52,6 +53,8 @@
             this.menuPersons = new System.Windows.Forms.ToolStripMenuItem();
             this.нерабочиеДниToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.восстановлениеЗадачToolStripMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.journalMenuItem = new System.Windows.Forms.ToolStripMenuItem();
+            this.mainTagMenuItem = new System.Windows.Forms.ToolStripMenuItem();
             this.cBxShowTask = new time_schedule.StyledToolStripComboBox();
             this.menuStrip1 = new System.Windows.Forms.MenuStrip();
             this.plPersonButton = new System.Windows.Forms.Panel();
@@ -183,6 +186,8 @@
             this.menuPersons,
             this.нерабочиеДниToolStripMenuItem,
             this.восстановлениеЗадачToolStripMenuItem,
+            this.journalMenuItem,
+            this.mainTagMenuItem,
             this.cBxShowTask});
             this.toolStripMenuItem1.ForeColor = System.Drawing.Color.Black;
             this.toolStripMenuItem1.Name = "toolStripMenuItem1";
@@ -216,6 +221,7 @@
             // 
             this.проектToolStripMenuItem.DropDownItems.AddRange(new System.Windows.Forms.ToolStripItem[] {
             this.выбратьToolStripMenuItem,
+            this.chooseProjectDirectoryMenuItem,
             this.создатьToolStripMenuItem});
             this.проектToolStripMenuItem.Name = "проектToolStripMenuItem";
             this.проектToolStripMenuItem.Size = new System.Drawing.Size(218, 22);
@@ -229,6 +235,13 @@
             this.выбратьToolStripMenuItem.Text = "Выбрать";
             this.выбратьToolStripMenuItem.Click += new System.EventHandler(this.выбратьToolStripMenuItem_Click);
             // 
+            // chooseProjectDirectoryMenuItem
+            //
+            this.chooseProjectDirectoryMenuItem.Name = "chooseProjectDirectoryMenuItem";
+            this.chooseProjectDirectoryMenuItem.Size = new System.Drawing.Size(218, 22);
+            this.chooseProjectDirectoryMenuItem.Text = "Выбрать папку проекта…";
+            this.chooseProjectDirectoryMenuItem.Click += new System.EventHandler(this.ChooseProjectDirectoryMenuItem_Click);
+            //
             // создатьToolStripMenuItem
             // 
             this.создатьToolStripMenuItem.Name = "создатьToolStripMenuItem";
@@ -272,6 +285,21 @@
             this.восстановлениеЗадачToolStripMenuItem.Text = "Восстановление задач";
             this.восстановлениеЗадачToolStripMenuItem.Click += new System.EventHandler(this.восстановлениеЗадачToolStripMenuItem_Click);
             // 
+            // journalMenuItem
+            //
+            this.journalMenuItem.Name = "journalMenuItem";
+            this.journalMenuItem.Size = new System.Drawing.Size(218, 22);
+            this.journalMenuItem.Text = "Журнал изменений задач";
+            this.journalMenuItem.Click += new System.EventHandler(this.JournalMenuItem_Click);
+            //
+            // mainTagMenuItem
+            //
+            this.mainTagMenuItem.CheckOnClick = true;
+            this.mainTagMenuItem.Name = "mainTagMenuItem";
+            this.mainTagMenuItem.Size = new System.Drawing.Size(218, 22);
+            this.mainTagMenuItem.Text = "Показывать основной тег";
+            this.mainTagMenuItem.Click += new System.EventHandler(this.MainTagMenuItem_Click);
+            //
             // cBxShowTask
             // 
             this.cBxShowTask.AutoSize = false;
@@ -552,11 +580,17 @@
         private System.Windows.Forms.ToolStripMenuItem adminToolStripMenuItem;
         private System.Windows.Forms.Timer timer1;
         private System.Windows.Forms.ToolStripMenuItem выбратьToolStripMenuItem;
+        /// <summary>Команда выбора произвольной рабочей папки проекта.</summary>
+        private System.Windows.Forms.ToolStripMenuItem chooseProjectDirectoryMenuItem;
         private System.Windows.Forms.ToolStripMenuItem создатьToolStripMenuItem;
         private System.Windows.Forms.ComboBox cBxSeetingsProjects;
         private System.Windows.Forms.Label lblProjects;
         private time_schedule.StyledToolStripComboBox cBxShowTask;
         private System.Windows.Forms.ToolStripMenuItem восстановлениеЗадачToolStripMenuItem;
+        /// <summary>Команда просмотра журнала изменений текущего проекта.</summary>
+        private System.Windows.Forms.ToolStripMenuItem journalMenuItem;
+        /// <summary>Независимый переключатель основного тега календаря.</summary>
+        private System.Windows.Forms.ToolStripMenuItem mainTagMenuItem;
         private ButtonForShedule bTnToDay;
         private ButtonForShedule addFiveDays;
         private ButtonForShedule minusFiveDay;

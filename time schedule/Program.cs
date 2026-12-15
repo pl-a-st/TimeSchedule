@@ -80,6 +80,15 @@ namespace time_schedule
         /// <param name="expected">Отпечатки всех допускаемых к изменению существующих задач.</param>
         public static Result SaveProgramData(Action action, IDictionary<long, string> expected)
         {
+            return SaveProgramData(action, expected, new DateJournalIntent());
+        }
+
+        /// <summary>Сохраняет одну операцию с общей причиной и идентификацией корневых задач.</summary>
+        /// <param name="action">Однократное действие над актуальным снимком без модальных окон.</param>
+        /// <param name="expected">Допустимые версии изменяемых задач.</param>
+        /// <param name="intent">Реквизиты источника и корневых задач.</param>
+        internal static Result SaveProgramData(Action action, IDictionary<long, string> expected, DateJournalIntent intent)
+        {
             LastSaveError = null;
             ListTasks previous = ListTasksAllPersonToSave;
             try
@@ -87,8 +96,9 @@ namespace time_schedule
                 ListTasks result = TaskStore.Update(Dals.TakeMainPathFile(Constants.TASKS_BIN), current =>
                 {
                     ListTasksAllPersonToSave = current;
-                    action();
-                }, expected);
+                    try { action(); }
+                    finally { ListTasksAllPersonToSave = previous; }
+                }, expected, intent, journal => DateJournalDialogs.Confirm(Form.ActiveForm ?? fmMain, journal, intent));
                 ListTasksAllPersonToSave = result;
                 return Result.Sucess;
             }
@@ -146,6 +156,11 @@ namespace time_schedule
         static void Main(string[] args)
         {
 #if DEBUG
+            if (args.Length == 1 && args[0] == "--ts11-storage-smoke")
+            {
+                Environment.ExitCode = TaskMetadataSmoke.Run();
+                return;
+            }
             if (args.Length == 1 && args[0] == "--template-smoke")
             {
                 Environment.ExitCode = TemplateSmoke.Run();
@@ -192,11 +207,11 @@ namespace time_schedule
             }
             try
             {
-                Dals.WriteProjectFolder(Statuses.WorkWithProject.ProgramStarted);
+                if (!Dals.LoadProjectFolder()) return;
                 if (!Maintenance.Start(Dals.ProjectFolderPath)) return;
             }
             catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
-                ex is ArgumentException || ex is System.Security.SecurityException)
+                ex is ArgumentException || ex is InvalidDataException || ex is NotSupportedException || ex is System.Security.SecurityException)
             {
                 Maintenance.ReportStartupFailure(ex);
                 return;

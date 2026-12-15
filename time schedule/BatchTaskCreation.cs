@@ -17,6 +17,16 @@ namespace time_schedule
         internal long Id;
         /// <summary>Идентификатор предшественника внутри того же пакета, 0 — нет связи.</summary>
         internal long PredecessorId;
+        /// <summary>Полный набор временных ссылок; null означает прежнее одиночное поле.</summary>
+        internal long[] PredecessorIds;
+        /// <summary>Режим связи; отсутствие значения классифицируется по подтверждённым датам.</summary>
+        internal TaskDependencyMode Mode;
+        /// <summary>Упорядоченные переносимые теги.</summary>
+        internal string[] Tags;
+        /// <summary>Переносимый комментарий.</summary>
+        internal string Comment;
+        /// <summary>Все ссылки, включая совместимость со старым контрактом.</summary>
+        internal long[] Parents => PredecessorIds ?? (PredecessorId == 0 ? Array.Empty<long>() : new[] { PredecessorId });
         /// <summary>Источник для диагностики (например, номер строки), не сохраняется.</summary>
         internal string Source;
         /// <summary>Название новой задачи.</summary>
@@ -42,6 +52,8 @@ namespace time_schedule
         {
             var copy = (BatchTaskSpec)MemberwiseClone();
             copy.ProjectPath = ProjectPath == null ? null : (string[])ProjectPath.Clone();
+            copy.PredecessorIds = PredecessorIds?.ToArray();
+            copy.Tags = Tags?.ToArray();
             return copy;
         }
     }
@@ -106,12 +118,25 @@ namespace time_schedule
         {
             var result = new BatchSettings();
             string directory = Path.GetDirectoryName(Path.GetFullPath(file));
-            byte[] binary = result.ReadFile(Path.Combine(directory, Constants.HOLYDAYS_BIN));
+            result.Holidays = result.ReadHolidayCalendar(directory);
+            byte[] tree = result.ReadFile(Path.Combine(directory, Constants.PROJECTS_LIST));
+            result.Tree = tree == null ? new TreeProjects() : Deserialize<TreeProjects>(tree);
+            return result;
+        }
+
+        /// <summary>Читает только рабочий календарь, не загружая несвязанное дерево проектов.</summary>
+        internal static HashSet<DateTime> ReadHolidays(string file) =>
+            new BatchSettings().ReadHolidayCalendar(Path.GetDirectoryName(Path.GetFullPath(file)));
+
+        /// <summary>Использует прежние двоичные и текстовые источники и фиксирует ревизии для пакетных операций.</summary>
+        private HashSet<DateTime> ReadHolidayCalendar(string directory)
+        {
+            byte[] binary = ReadFile(Path.Combine(directory, Constants.HOLYDAYS_BIN));
             var holidays = new ListHolidays();
             if (binary != null) holidays = Deserialize<ListHolidays>(binary);
             else
             {
-                byte[] legacy = result.ReadFile(Path.Combine(directory, Constants.HOLYDAYS));
+                byte[] legacy = ReadFile(Path.Combine(directory, Constants.HOLYDAYS));
                 if (legacy != null)
                     using (var reader = new StreamReader(new MemoryStream(legacy), Encoding.UTF8, true))
                     {
@@ -122,10 +147,7 @@ namespace time_schedule
                         holidays.SetHolidaysFromList(lines);
                     }
             }
-            result.Holidays = new HashSet<DateTime>(holidays.Holidays.Select(d => d.Date));
-            byte[] tree = result.ReadFile(Path.Combine(directory, Constants.PROJECTS_LIST));
-            result.Tree = tree == null ? new TreeProjects() : Deserialize<TreeProjects>(tree);
-            return result;
+            return new HashSet<DateTime>(holidays.Holidays.Select(d => d.Date));
         }
 
         /// <summary>Читает ровно те байты, для которых запоминается ревизия.</summary>
@@ -190,17 +212,31 @@ namespace time_schedule
                 ValidateRow(row, persons, settings);
                 if (row.Spec.Id == 0 || byId[row.Spec.Id].Count != 1)
                     row.Errors.Add("Отсутствует уникальный временный номер.");
-                long predecessor = row.Spec.PredecessorId;
-                if (predecessor == 0) continue;
-                if (predecessor == row.Spec.Id) row.Errors.Add("Ссылка задачи на саму себя.");
-                else if (!byId.ContainsKey(predecessor) || byId[predecessor].Count != 1)
-                    row.Errors.Add("Предшественник отсутствует или неоднозначен в пакете.");
-                else
+                var parents = row.Spec.Parents;
+                if (!Enum.IsDefined(typeof(TaskDependencyMode), row.Spec.Mode) || parents.Distinct().Count() != parents.Length || parents.Contains(0))
+                    row.Errors.Add("Недопустимый режим или повторяющиеся ссылки.");
+                DateTime earliest = DateTime.MinValue;
+                foreach (long predecessor in parents)
                 {
-                    DateTime finish = byId[predecessor][0].Spec.Finish;
-                    if (finish >= DateTimePicker.MinimumDateTime && finish <= DateTimePicker.MaximumDateTime &&
-                        row.Spec.Start < EarliestSuccessor(finish, settings.Holidays))
-                        row.Errors.Add("Начало раньше допустимой даты после предшественника.");
+                    if (predecessor == row.Spec.Id) row.Errors.Add("Ссылка задачи на саму себя.");
+                    else if (!byId.ContainsKey(predecessor) || byId[predecessor].Count != 1)
+                        row.Errors.Add("Предшественник отсутствует или неоднозначен в пакете.");
+                    else
+                    {
+                        DateTime finish = byId[predecessor][0].Spec.Finish;
+                        if (finish >= DateTimePicker.MinimumDateTime && finish <= DateTimePicker.MaximumDateTime)
+                        {
+                            DateTime next = TaskMetadata.FirstWorkingAfter(finish, settings.Holidays);
+                            if (next > earliest) earliest = next;
+                        }
+                    }
+                }
+                if (parents.Length > 0 && earliest != DateTime.MinValue)
+                {
+                    if (row.Spec.Start < earliest || row.Spec.Mode == TaskDependencyMode.Hard && row.Spec.Start != earliest)
+                        row.Errors.Add("Начало не соответствует режиму связи с последним предшественником.");
+                    else if (row.Spec.Mode == TaskDependencyMode.Unspecified)
+                        row.Spec.Mode = row.Spec.Start == earliest ? TaskDependencyMode.Hard : TaskDependencyMode.Soft;
                 }
             }
             ValidateCycles(rows, byId);
@@ -295,27 +331,16 @@ namespace time_schedule
         /// <param name="byId">Индекс временных номеров с учётом дубликатов.</param>
         private static void ValidateCycles(List<BatchTaskCheck> rows, Dictionary<long, List<BatchTaskCheck>> byId)
         {
-            var done = new HashSet<long>();
-            foreach (var row in rows)
-            {
-                var path = new Dictionary<long, BatchTaskCheck>();
-                var current = row;
-                while (!done.Contains(current.Spec.Id))
-                {
-                    if (path.ContainsKey(current.Spec.Id))
-                    {
-                        long id = current.Spec.Id;
-                        do { path[id].Errors.Add("Циклическая зависимость."); id = path[id].Spec.PredecessorId; }
-                        while (id != current.Spec.Id);
-                        break;
-                    }
-                    path.Add(current.Spec.Id, current);
-                    long predecessor = current.Spec.PredecessorId;
-                    if (predecessor == 0 || !byId.ContainsKey(predecessor) || byId[predecessor].Count != 1) break;
-                    current = byId[predecessor][0];
-                }
-                done.UnionWith(path.Keys);
-            }
+            var unique = rows.Where(r => byId[r.Spec.Id].Count == 1).ToDictionary(r => r.Spec.Id);
+            var incoming = unique.ToDictionary(p => p.Key, p => p.Value.Spec.Parents.Where(unique.ContainsKey).Distinct().Count());
+            var children = unique.Values.SelectMany(r => r.Spec.Parents.Where(unique.ContainsKey).Distinct()
+                .Select(id => new { Parent = id, Child = r.Spec.Id })).ToLookup(x => x.Parent, x => x.Child);
+            var ready = new Queue<long>(incoming.Where(p => p.Value == 0).Select(p => p.Key));
+            while (ready.Count > 0)
+                foreach (long child in children[ready.Dequeue()])
+                    if (--incoming[child] == 0) ready.Enqueue(child);
+            foreach (var item in incoming.Where(p => p.Value > 0))
+                unique[item.Key].Errors.Add("Циклическая зависимость либо зависимость от цикла.");
         }
 
         /// <summary>Возвращает штатную структуру с отмеченной веткой; не создаёт ветки в общем дереве.</summary>
@@ -406,8 +431,11 @@ namespace time_schedule
                     result.NewPersons.Add(row.Person);
                 }
                 var task = new Task(s.Status, s.Name, row.Person, result.Numbers[s.Id],
-                    s.PredecessorId == 0 ? 0 : result.Numbers[s.PredecessorId],
+                    0,
                     s.Start, s.Finish, (s.Finish - s.Start).Days + 1, row.Days, s.Color, s.Priority);
+                task.SetPredecessors(s.Parents.Select(id => result.Numbers[id]), s.Mode);
+                task.SetTags(s.Tags);
+                task.SetComment(s.Comment);
                 task.SetTreeProject(row.Projects);
                 tasks.AddTask(task);
                 result.Tasks.Add(task);

@@ -30,15 +30,26 @@ namespace time_schedule
         [DataMember(IsRequired = true)] internal int Argb = unchecked((int)0xff8497b0);
         /// <summary>Все непосредственные предшественники.</summary>
         [DataMember(IsRequired = true)] internal List<long> Previous = new List<long>();
+        /// <summary>Переносимые теги в порядке назначения; в старом файле отсутствуют.</summary>
+        [DataMember(EmitDefaultValue = false)] internal string[] Tags;
+        /// <summary>Явно включённый в шаблон комментарий.</summary>
+        [DataMember(EmitDefaultValue = false)] internal string Comment;
+        /// <summary>Режим всех связей; отсутствие сохраняет прежний расчёт шаблона.</summary>
+        [DataMember(EmitDefaultValue = false)] internal TaskDependencyMode Mode;
         /// <summary>Правило и величина смещения в рабочих днях.</summary>
         [DataMember(IsRequired = true)] internal TemplatePlacement Placement;
-        /// <summary>Расстояние от выбранной границы.</summary>
+        /// <summary>Расстояние от границы или резерв рабочих дней после предшественников для автоматической мягкой связи.</summary>
         [DataMember(IsRequired = true)] internal long Offset;
+        /// <summary>Автоматическая мягкая связь допускает переносимый резерв после последнего предшественника.</summary>
+        internal bool HasSoftOffset => Placement == TemplatePlacement.Automatic && Mode == TaskDependencyMode.Soft && Previous.Count > 0;
+        /// <summary>Рабочий резерв, применяемый к входящим дугам графа.</summary>
+        internal long SoftOffset => HasSoftOffset ? Offset : 0;
         /// <summary>Независимая копия, включая список связей.</summary>
         internal TemplateTask Copy()
         {
             var copy = (TemplateTask)MemberwiseClone();
             copy.Previous = new List<long>(Previous);
+            copy.Tags = Tags?.ToArray();
             return copy;
         }
     }
@@ -107,7 +118,7 @@ namespace time_schedule
                 if (string.IsNullOrWhiteSpace(t.Name) || string.IsNullOrWhiteSpace(t.Person) ||
                     t.Days <= 0 || t.Days > BatchTaskCreation.MaxEditorNumber ||
                     t.Priority < 0 || t.Priority > BatchTaskCreation.MaxEditorNumber || Color.FromArgb(t.Argb).A != 255 ||
-                    t.Offset < 0 || !Enum.IsDefined(typeof(TemplatePlacement), t.Placement) || t.Previous == null)
+                    t.Offset < 0 || !Enum.IsDefined(typeof(TemplatePlacement), t.Placement) || !Enum.IsDefined(typeof(TaskDependencyMode), t.Mode) || t.Previous == null)
                     throw new InvalidDataException("Проверьте поля задачи № " + (ids.Count) + " («" + t.Name + "»).");
                 if (t.Previous.Distinct().Count() != t.Previous.Count || t.Previous.Contains(t.Id))
                     throw new InvalidDataException("Повторяющаяся связь или ссылка на себя: " + t.Name);
@@ -157,7 +168,8 @@ namespace time_schedule
             var incoming = ordered.ToDictionary(t => t.Id, t => forward ? t.Previous.ToArray() : children[t.Id].ToArray());
             if (!forward) ordered.Reverse();
             DateTime origin = Working(date.Date, sign, settings);
-            long horizon = CalculateHorizon(ordered, incoming, children, primary, opposite);
+            var tasksById = ordered.ToDictionary(t => t.Id);
+            long horizon = CalculateHorizon(ordered, incoming, children, primary, opposite, tasksById, forward);
             oppositeDate = Shift(origin, sign * horizon, settings);
             var plan = template.Tasks.Select(t => new TemplatePlanRow { Task = t.Copy() }).ToList();
             var byId = plan.ToDictionary(r => r.Task.Id);
@@ -166,7 +178,7 @@ namespace time_schedule
             {
                 long first = task.Placement == primary ? task.Offset :
                     task.Placement == opposite ? horizon - task.Offset - task.Days + 1 :
-                    incoming[task.Id].Select(id => ends[id] + 1).DefaultIfEmpty(0).Max();
+                    incoming[task.Id].Select(id => LinkedStart(ends[id], forward ? task : tasksById[id])).DefaultIfEmpty(0).Max();
                 long last = checked(first + task.Days - 1);
                 ends[task.Id] = last;
                 var row = byId[task.Id];
@@ -181,25 +193,27 @@ namespace time_schedule
                     }
                 }
             }
-            CloseAutomaticGaps(template.Tasks, byId, forward ? origin : oppositeDate, forward ? oppositeDate : origin, settings);
+            CloseAutomaticGaps(template.Tasks, byId, forward ? origin : oppositeDate, forward ? oppositeDate : origin, settings, forward);
             ValidateDates(plan, byId, settings);
             return plan;
         }
 
-        /// <summary>Уточняет автоматические ветви в прямом порядке после вычисления обеих границ, исключая паузы.</summary>
+        /// <summary>Уточняет автоматические ветви в прямом порядке после вычисления обеих границ с учётом допустимого резерва.</summary>
         /// <param name="tasks">Полный граф.</param>
         /// <param name="byId">Результаты основного прохода.</param>
         /// <param name="start">Расчётное начало проекта.</param>
         /// <param name="finish">Расчётное окончание проекта.</param>
         /// <param name="settings">Рабочий календарь.</param>
-        private static void CloseAutomaticGaps(List<TemplateTask> tasks, Dictionary<long, TemplatePlanRow> byId, DateTime start, DateTime finish, BatchSettings settings)
+        /// <param name="forward">При прямом расчёте резерв задаёт точную дату, при обратном допускается дополнительный зазор.</param>
+        private static void CloseAutomaticGaps(List<TemplateTask> tasks, Dictionary<long, TemplatePlanRow> byId, DateTime start, DateTime finish, BatchSettings settings, bool forward)
         {
             foreach (var task in Order(tasks))
             {
                 var row = byId[task.Id];
                 if (task.Placement != TemplatePlacement.Automatic || task.Previous.Count == 0) continue;
-                DateTime earliest = BatchTaskCreation.EarliestSuccessor(task.Previous.Max(id => byId[id].Finish), settings.Holidays);
-                if (earliest == row.Start) continue;
+                DateTime earliest = TaskMetadata.FirstWorkingAfter(task.Previous.Max(id => byId[id].Finish), settings.Holidays);
+                if (task.HasSoftOffset) earliest = Shift(earliest, task.SoftOffset, settings);
+                if (earliest == row.Start || !forward && task.Mode == TaskDependencyMode.Soft && row.Start > earliest) continue;
                 row.Start = earliest; row.Finish = Shift(earliest, task.Days - 1, settings);
                 row.StartError = row.Start < start ? "Задача выходит за расчётное начало проекта." : "";
                 row.FinishError = row.Finish > finish ? "Задача выходит за расчётное окончание проекта." : "";
@@ -207,14 +221,22 @@ namespace time_schedule
         }
 
         /// <summary>Определяет минимальную противоположную границу по независимым от неё ограничениям графа.</summary>
+        /// <param name="order">Топологический порядок в направлении расчёта.</param>
+        /// <param name="incoming">Входящие дуги с учётом направления.</param>
+        /// <param name="children">Прямые исходящие дуги.</param>
+        /// <param name="primary">Правило привязки к заданной границе.</param>
+        /// <param name="opposite">Правило привязки к расчётной границе.</param>
+        /// <param name="tasksById">Полный граф по устойчивому ID.</param>
+        /// <param name="forward">Прямой или обратный проход для выбора владельца резерва дуги.</param>
         private static long CalculateHorizon(List<TemplateTask> order, Dictionary<long, long[]> incoming,
-            ILookup<long, long> children, TemplatePlacement primary, TemplatePlacement opposite)
+            ILookup<long, long> children, TemplatePlacement primary, TemplatePlacement opposite,
+            Dictionary<long, TemplateTask> tasksById, bool forward)
         {
             var ends = new Dictionary<long, long>();
             long horizon = 0;
             foreach (var task in order)
             {
-                long earliest = incoming[task.Id].Where(ends.ContainsKey).Select(id => ends[id] + 1).DefaultIfEmpty(0).Max();
+                long earliest = incoming[task.Id].Where(ends.ContainsKey).Select(id => LinkedStart(ends[id], forward ? task : tasksById[id])).DefaultIfEmpty(0).Max();
                 if (task.Placement == opposite)
                 {
                     if (task.Previous.Count > 0 || children[task.Id].Any())
@@ -227,6 +249,9 @@ namespace time_schedule
             }
             return horizon;
         }
+
+        /// <summary>Дуга мягкой автоматической связи содержит резерв рабочих дней после окончания предшественника.</summary>
+        private static long LinkedStart(long end, TemplateTask dependent) => checked(end + 1 + dependent.SoftOffset);
 
         /// <summary>Преобразует выбранные даты в переносимые правила, не изменяя привязки остальных задач.</summary>
         /// <param name="candidate">Копия полного шаблона, включая неизменяемые в операции задачи.</param>
@@ -254,10 +279,18 @@ namespace time_schedule
                 t.Days = row.Task.Days;
                 if (t.Placement != TemplatePlacement.Automatic)
                     SetOffset(t, row, forward ? primary : opposite, forward ? opposite : primary, settings);
+                else if (t.HasSoftOffset)
+                {
+                    DateTime earliest = TaskMetadata.FirstWorkingAfter(t.Previous.Max(id =>
+                        wanted.TryGetValue(id, out TemplatePlanRow predecessor) ? predecessor.Finish :
+                        baseline.Single(r => r.Task.Id == id).Finish), settings.Holidays);
+                    if (row.Start < earliest) throw new InvalidDataException("Начало мягкой связи не может быть раньше первого рабочего дня после предшественников.");
+                    t.Offset = BatchTaskCreation.CountWorkingDays(earliest, row.Start, settings.Holidays) - 1;
+                }
             }
             var result = CalculateDraft(candidate, anchor, settings, direction, out DateTime ignored);
             bool placementChanged = false;
-            foreach (var t in edited.Where(t => t.Placement == TemplatePlacement.Automatic))
+            foreach (var t in edited.Where(t => t.Placement == TemplatePlacement.Automatic && !t.HasSoftOffset))
             {
                 var actual = result.Single(r => r.Task.Id == t.Id);
                 var row = wanted[t.Id];
@@ -314,11 +347,12 @@ namespace time_schedule
                 }
                 if (row.Task.Previous.Count == 0) continue;
                 var latest = byId[Previous(row, row.Task.Previous.Select(id => byId[id]))];
-                DateTime earliest = BatchTaskCreation.EarliestSuccessor(latest.Finish, settings.Holidays);
-                if (row.Start > earliest)
+                DateTime earliest = TaskMetadata.FirstWorkingAfter(latest.Finish, settings.Holidays);
+                if (row.Start < earliest || row.Start > earliest && row.Task.Mode != TaskDependencyMode.Soft)
                 {
                     string error = "«" + row.Task.Name + "»: начало должно быть " + TaskTableRow.DateText(earliest) +
-                        " — следующий рабочий день после «" + latest.Task.Name + "». Пауза не допускается.";
+                        " — первый допустимый рабочий день после «" + latest.Task.Name + "»." +
+                        (row.Task.Mode == TaskDependencyMode.Soft ? "" : " Пауза не допускается.");
                     row.StartError = AppendError(row.StartError, error);
                     latest.FinishError = AppendError(latest.FinishError, error);
                 }
@@ -472,13 +506,18 @@ namespace time_schedule
             if (plan.Count == 0) return;
             var changed = new HashSet<long>();
             foreach (var row in plan)
-                if (row.Task.Previous.RemoveAll(removed.Contains) > 0) changed.Add(row.Task.Id);
+                if (row.Task.Previous.RemoveAll(removed.Contains) > 0)
+                {
+                    if (row.Task.Previous.Count == 0) row.Task.Mode = TaskDependencyMode.Unspecified;
+                    changed.Add(row.Task.Id);
+                }
             var byId = plan.ToDictionary(r => r.Task.Id);
             foreach (var task in Order(plan.Select(r => r.Task).ToList()))
             {
                 if (task.Previous.Count == 0 || !changed.Contains(task.Id) && !task.Previous.Any(changed.Contains)) continue;
                 var row = byId[task.Id];
-                row.Start = BatchTaskCreation.EarliestSuccessor(task.Previous.Max(id => byId[id].Finish), settings.Holidays);
+                DateTime earliest = TaskMetadata.FirstWorkingAfter(task.Previous.Max(id => byId[id].Finish), settings.Holidays);
+                if (task.Mode != TaskDependencyMode.Soft || row.Start < earliest) row.Start = earliest;
                 row.Finish = Shift(row.Start, task.Days - 1, settings);
                 changed.Add(task.Id);
             }
@@ -497,14 +536,17 @@ namespace time_schedule
             {
                 var row = byId[task.Id];
                 if (task.Previous.Count == 0) continue;
-                DateTime earliest = BatchTaskCreation.EarliestSuccessor(task.Previous.Max(id => byId[id].Finish), settings.Holidays);
-                if (explicitIds.Contains(task.Id) && row.Start != earliest)
+                DateTime earliest = TaskMetadata.FirstWorkingAfter(task.Previous.Max(id => byId[id].Finish), settings.Holidays);
+                if (explicitIds.Contains(task.Id) && (row.Start < earliest || row.Start != earliest && task.Mode != TaskDependencyMode.Soft))
                     throw new InvalidDataException("«" + task.Name + "»: начало связанной задачи должно быть " +
                         TaskTableRow.DateText(earliest) + " (следующий рабочий день после последнего предшественника).");
                 if (!explicitIds.Contains(task.Id) && task.Previous.Any(changed.Contains))
                 {
-                    row.Start = earliest; row.Finish = Shift(earliest, task.Days - 1, settings);
-                    changed.Add(task.Id);
+                    if (task.Mode != TaskDependencyMode.Soft || row.Start < earliest)
+                    {
+                        row.Start = earliest; row.Finish = Shift(earliest, task.Days - 1, settings);
+                        changed.Add(task.Id);
+                    }
                 }
             }
         }
@@ -528,7 +570,7 @@ namespace time_schedule
             {
                 var ordered = Order(plan.Select(r => r.Task).ToList());
                 ordered.Reverse();
-                foreach (var task in ordered.Where(t => explicitIds.Contains(t.Id) && byId[t.Id].Start != before[t.Id].Start && t.Previous.Count > 0))
+                foreach (var task in ordered.Where(t => explicitIds.Contains(t.Id) && byId[t.Id].Start != before[t.Id].Start && t.Previous.Count > 0 && t.Mode != TaskDependencyMode.Soft))
                     ShiftAncestors(byId, byId[task.Id], changed, settings);
             }
             Cascade(plan, changed, settings);
@@ -578,9 +620,11 @@ namespace time_schedule
                 if (row.Task.Previous.Any(id => byId[id].Finish >= row.Start))
                     throw new InvalidDataException("Нарушена зависимость: " + row.Task.Name);
                 long previous = Previous(row, plan);
-                if (previous != 0 && row.Start != BatchTaskCreation.EarliestSuccessor(byId[previous].Finish, settings.Holidays))
+                if (previous != 0 && (row.Start < TaskMetadata.FirstWorkingAfter(byId[previous].Finish, settings.Holidays) ||
+                    row.Task.Mode != TaskDependencyMode.Soft && row.Start != TaskMetadata.FirstWorkingAfter(byId[previous].Finish, settings.Holidays)))
                     throw new InvalidDataException("Пауза после последнего предшественника запрещена: " + row.Task.Name);
                 yield return new BatchTaskSpec { Id = row.Task.Id, PredecessorId = previous,
+                    PredecessorIds = row.Task.Previous.ToArray(), Mode = row.Task.Mode, Tags = row.Task.Tags?.ToArray(), Comment = row.Task.Comment,
                     Source = row.Task.Name, Name = row.Task.Name, Person = row.Task.Person,
                     Start = row.Start, Finish = row.Finish, WorkingDays = row.Task.Days,
                     Color = Color.FromArgb(row.Task.Argb), Priority = row.Task.Priority, ProjectPaths = row.ProjectPaths };

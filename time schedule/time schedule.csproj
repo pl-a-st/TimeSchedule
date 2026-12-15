@@ -224,6 +224,8 @@
     <Compile Include="enums.cs" />
     <Compile Include="Constants.cs" />
     <Compile Include="Dals.cs" />
+    <Compile Include="PersonalViewPreferences.cs" />
+    <Compile Include="Forms\FolderChoiceTable.cs" />
     <Compile Include="TaskStore.cs" />
     <Compile Include="Maintenance.cs" />
     <Compile Include="TaskTableBatch.cs" />
@@ -237,9 +239,16 @@
     <Compile Include="BatchTaskSmoke.cs" />
     <Compile Include="BatchImportDiagnostics.cs" />
     <Compile Include="ExcelMapping.cs" />
-    <Compile Include="Forms\fmExcelMapping.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\fmExcelMapping.Designer.cs"><DependentUpon>fmExcelMapping.cs</DependentUpon></Compile>
+    <Compile Include="Forms\fmExcelMapping.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\fmExcelMapping.Designer.cs">
+      <DependentUpon>fmExcelMapping.cs</DependentUpon>
+    </Compile>
     <Compile Include="ExcelMappingStore.cs" />
+    <Compile Include="TaskDateJournal.cs" />
+    <Compile Include="DateJournalIndex.cs" />
+    <Compile Include="TaskDateJournalStore.cs" />
     <Compile Include="ExcelTaskImport.cs" />
     <Compile Include="ExcelTaskExport.cs" />
     <Compile Include="Forms\fmExcelImport.cs">
@@ -337,23 +346,58 @@
     <Compile Include="Forms\TemplateTable.cs" />
     <Compile Include="Forms\CalendarLinks.cs" />
     <Compile Include="Forms\CalendarCanvas.cs" />
-    <Compile Include="Forms\TemplateCalendarForm.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\TemplateCalendarForm.Designer.cs"><DependentUpon>TemplateCalendarForm.cs</DependentUpon></Compile>
-    <Compile Include="Forms\TemplateForms.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\TemplateForms.Designer.cs"><DependentUpon>TemplateForms.cs</DependentUpon></Compile>
-    <Compile Include="Forms\TemplateEditorForm.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\TemplateEditorForm.Designer.cs"><DependentUpon>TemplateEditorForm.cs</DependentUpon></Compile>
-    <Compile Include="Forms\TemplateProjectForm.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\TemplateProjectForm.Designer.cs"><DependentUpon>TemplateProjectForm.cs</DependentUpon></Compile>
-    <Compile Include="Forms\TemplateRuleForm.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\TemplateRuleForm.Designer.cs"><DependentUpon>TemplateRuleForm.cs</DependentUpon></Compile>
-    <Compile Include="Forms\TemplatePredecessorForm.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\TemplatePredecessorForm.Designer.cs"><DependentUpon>TemplatePredecessorForm.cs</DependentUpon></Compile>
-    <Compile Include="Forms\TemplateSourceForm.cs"><SubType>Form</SubType></Compile>
-    <Compile Include="Forms\TemplateSourceForm.Designer.cs"><DependentUpon>TemplateSourceForm.cs</DependentUpon></Compile>
+    <Compile Include="Forms\TemplateCalendarForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TemplateCalendarForm.Designer.cs">
+      <DependentUpon>TemplateCalendarForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TemplateForms.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TemplateForms.Designer.cs">
+      <DependentUpon>TemplateForms.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TemplateEditorForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TemplateEditorForm.Designer.cs">
+      <DependentUpon>TemplateEditorForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TemplateProjectForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TemplateProjectForm.Designer.cs">
+      <DependentUpon>TemplateProjectForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TemplateRuleForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TemplateRuleForm.Designer.cs">
+      <DependentUpon>TemplateRuleForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TemplatePredecessorForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TemplatePredecessorForm.Designer.cs">
+      <DependentUpon>TemplatePredecessorForm.cs</DependentUpon>
+    </Compile>
+    <Compile Include="Forms\TemplateSourceForm.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TemplateSourceForm.Designer.cs">
+      <DependentUpon>TemplateSourceForm.cs</DependentUpon>
+    </Compile>
     <Compile Include="ProjectTemplates.cs" />
     <Compile Include="TemplateSmoke.cs" />
     <Compile Include="Person.cs" />
+    <Compile Include="TaskMetadata.cs" />
+    <Compile Include="Forms\TaskMetadataEditors.cs">
+      <SubType>Form</SubType>
+    </Compile>
+    <Compile Include="Forms\TaskDateJournalForm.cs" />
+    <Compile Include="TaskDependencyGraph.cs" />
+    <Compile Include="TaskMetadataSmoke.cs" />
     <Compile Include="Forms\fmTestControls.cs">
       <SubType>Form</SubType>
     </Compile>

@@ -19,6 +19,8 @@ namespace time_schedule
         [DataMember] private List<ExcelMapping> Profiles = new List<ExcelMapping>();
         /// <summary>Последние успешно использованные идентификаторы.</summary>
         [DataMember] private string LastImport, LastExport;
+        /// <summary>Параметры листа и режима записи последнего стандартного экспорта.</summary>
+        [DataMember(EmitDefaultValue = false)] private ExcelMapping LastStandardExport;
         /// <summary>Путь персонального файла.</summary>
         private static string PathName => Dals.TakeUserPath("ExcelMappings.json");
         /// <summary>Предупреждение при восстановлении стандартного выбора после ошибки.</summary>
@@ -40,8 +42,18 @@ namespace time_schedule
             .Concat(Profiles.Where(p => p.Export == export).OrderBy(p => p.Name).Select(p => p.Copy())).ToArray();
 
         /// <summary>Восстанавливает последний успешный профиль, а не последний открытый редактор.</summary>
-        internal ExcelMapping Last(bool export) => Choices(export).FirstOrDefault(p => p.Id == (export ? LastExport : LastImport))
-            ?? ExcelMapping.Standard(export);
+        internal ExcelMapping Last(bool export)
+        {
+            var profile = Choices(export).FirstOrDefault(p => p.Id == (export ? LastExport : LastImport))
+                ?? ExcelMapping.Standard(export);
+            if (export && profile.IsStandard && LastStandardExport != null)
+            {
+                profile.Sheet = LastStandardExport.Sheet;
+                profile.SheetNumber = LastStandardExport.SheetNumber;
+                profile.CreateWithoutTemplate = LastStandardExport.CreateWithoutTemplate;
+            }
+            return profile;
+        }
 
         /// <summary>Сохраняет одну раскладку под блокировкой с проверкой исходной версии.</summary>
         /// <param name="profile">Новая раскладка.</param>
@@ -85,7 +97,12 @@ namespace time_schedule
             {
                 string id = profile.IsStandard || store.Profiles.Any(p => p.Id == profile.Id)
                     ? profile.Id : ExcelMapping.StandardId;
-                if (profile.Export) store.LastExport = id; else store.LastImport = id;
+                if (profile.Export)
+                {
+                    store.LastExport = id;
+                    if (profile.IsStandard) store.LastStandardExport = profile.Copy();
+                }
+                else store.LastImport = id;
             }, path);
         }
 
@@ -126,6 +143,12 @@ namespace time_schedule
                 store.Profiles.Select(p => p.Id).Distinct().Count() != store.Profiles.Count)
                 throw new InvalidDataException("Неизвестный либо повреждённый формат шаблонов Excel.");
             foreach (var profile in store.Profiles) profile.Validate();
+            if (store.LastStandardExport != null)
+            {
+                if (!store.LastStandardExport.IsStandard || !store.LastStandardExport.Export)
+                    throw new InvalidDataException("Неверные настройки последнего стандартного экспорта.");
+                store.LastStandardExport.Validate();
+            }
             if (store.Profiles.GroupBy(p => p.Export).Any(group =>
                 group.Select(p => p.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != group.Count()) ||
                 store.Profiles.Any(p => string.Equals(p.Name, "Стандартный", StringComparison.OrdinalIgnoreCase)))

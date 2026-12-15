@@ -9,7 +9,17 @@ using System.Windows.Forms;
 namespace time_schedule
 {
     /// <summary>Общие редактируемые поля таблицы, в порядке столбцов Excel A–H.</summary>
-    internal enum TaskField { Number, Name, Start, Finish, Days, Person, Previous, Project, Color, Status, Priority, Count }
+    internal enum TaskField
+    {
+        Number, Name, Start, Finish, Days, Person, Previous, Project, Color, Status, Priority, Tags, Comment, Dependency,
+        Count = 14,
+        /// <summary>Отдельный устойчивый ключ Excel полного списка; в таблице выводится через Previous.</summary>
+        PreviousList = 15,
+        /// <summary>Только экспорт: имя для показа, а не для идентификации при импорте.</summary>
+        NameWithMainTag = 16,
+        /// <summary>Только экспорт: до пяти последних фактических изменений сроков.</summary>
+        RecentDateChanges = 17
+    }
 
     /// <summary>Строка черновика, независимая от состояния видимости и выделения таблицы.</summary>
     internal sealed class TaskTableRow
@@ -19,11 +29,15 @@ namespace time_schedule
         /// <summary>Значения при открытии, для отмены и обнаружения изменений.</summary>
         internal readonly string[] Initial;
         /// <summary>Исходная задача списка, null при импорте.</summary>
-        internal readonly Task Original;
+        internal Task Original;
+        /// <summary>Последняя реальная запись журнала того же снимка, не является редактируемым полем.</summary>
+        internal DateJournalEntry LatestJournal;
         /// <summary>Ревизия задачи при показе списка.</summary>
-        internal readonly string Revision;
+        internal string Revision;
         /// <summary>Номер строки книги, 0 для списка.</summary>
         internal readonly int SourceRow;
+        /// <summary>Явное назначение полного списка предшественников в профиле Excel.</summary>
+        internal bool ImportAllPredecessors;
         /// <summary>Адреса назначенных ячеек источника по смысловым полям.</summary>
         internal string[] ExcelAddresses;
         /// <summary>Ошибки исходных ячеек, действуют до ручного исправления соответствующего поля.</summary>
@@ -49,7 +63,9 @@ namespace time_schedule
         /// <param name="source">Номер строки книги или 0 для списка.</param>
         internal TaskTableRow(string[] values, Task original = null, int source = 0)
         {
-            Input = (string[])values.Clone(); Initial = (string[])values.Clone();
+            Input = new string[(int)TaskField.Count];
+            Array.Copy(values, Input, Math.Min(values.Length, Input.Length));
+            Initial = (string[])Input.Clone();
             Original = original; SourceRow = source; Checked = source != 0;
             Revision = original == null ? null : TaskStore.Fingerprint(original);
             ResetDisplay();
@@ -59,7 +75,8 @@ namespace time_schedule
         internal TaskTableRow CopyDraft()
         {
             var copy = new TaskTableRow(Initial, Original, SourceRow) { Checked = Checked,
-                ExcelAddresses = ExcelAddresses, ExcelErrors = ExcelErrors };
+                ExcelAddresses = ExcelAddresses, ExcelErrors = ExcelErrors, ImportAllPredecessors = ImportAllPredecessors };
+            copy.LatestJournal = LatestJournal;
             Array.Copy(Input, copy.Input, Input.Length);
             copy.CalculatedEdits.UnionWith(CalculatedEdits);
             return copy;
@@ -113,9 +130,10 @@ namespace time_schedule
         /// <summary>Представляет все поля штатной задачи в общем формате.</summary>
         internal static string[] Values(Task task) => new[] {
             task.Number.ToString(), task.Name, DateText(task.DateStart), DateText(task.DateFinish),
-            task.CountWorkingDays.ToString(), task.PersonFamaly, task.TaskNumberAfter.ToString(),
+            task.CountWorkingDays.ToString(), task.PersonFamaly, TaskMetadata.PredecessorText(task.Predecessors),
             TaskProjectPaths.Format(task.GetTreeProjects()), ColorText(task.Color),
-            ((TaskStatusRus)task.Status).ToString().Replace('_', ' '), task.Priority.ToString() };
+            ((TaskStatusRus)task.Status).ToString().Replace('_', ' '), task.Priority.ToString(),
+            TaskMetadata.TagText(task.Tags), task.Comment, TaskMetadata.DependencyLabel(task.DependencyMode, task.Predecessors.Count != 0) };
 
         /// <summary>Единый формат даты таблицы.</summary>
         internal static string DateText(DateTime date) => date.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture);
@@ -126,14 +144,28 @@ namespace time_schedule
         internal static TaskTableRow FromExcel(ExcelImportRow raw)
         {
             var values = new string[(int)TaskField.Count];
-            Array.Copy(raw.Values, values, Math.Min(raw.Values.Length, 8));
+            Array.Copy(raw.Values, values, Math.Min(raw.Values.Length, values.Length));
             if (raw.FieldErrors.ContainsKey(2)) values[2] = "Ошибка даты: " + values[2];
             else if (!string.IsNullOrWhiteSpace(values[2])) values[2] = DateText(raw.Spec.Start);
             if (raw.FieldErrors.ContainsKey(3)) values[3] = "Ошибка даты: " + values[3];
             else if (!string.IsNullOrWhiteSpace(values[3])) values[3] = DateText(raw.Spec.Finish);
             if (raw.FieldErrors.ContainsKey(1)) values[1] = "#ОШИБКА Excel";
             if (raw.FieldErrors.ContainsKey(5)) values[5] = "#ОШИБКА Excel";
-            return new TaskTableRow(values, source: raw.Row) { ExcelAddresses = raw.Addresses, ExcelErrors = raw.FieldErrors };
+            int all = (int)TaskField.PreviousList, previous = (int)TaskField.Previous;
+            bool full = raw.Addresses.Length > all && raw.Addresses[all] != null;
+            var addresses = (string[])raw.Addresses.Clone();
+            var errors = new Dictionary<int, string>(raw.FieldErrors);
+            int tags = (int)TaskField.Tags;
+            if (values[tags] != null && !errors.ContainsKey(tags))
+                try { values[tags] = TaskMetadata.TagText(TaskMetadata.TagsFromExcel(values[tags], raw.LegacyTagLines)); }
+                catch (InvalidDataException ex) { errors[tags] = ex.Message; }
+            if (full)
+            {
+                values[previous] = raw.Values[all];
+                addresses[previous] = addresses[all];
+                if (errors.TryGetValue(all, out string error)) { errors[previous] = error; errors.Remove(all); }
+            }
+            return new TaskTableRow(values, source: raw.Row) { ExcelAddresses = addresses, ExcelErrors = errors, ImportAllPredecessors = full };
         }
     }
 
@@ -169,6 +201,8 @@ namespace time_schedule
         internal bool Valid => Changes.Count > 0 && Changes.All(c => c.Row.Error.Length == 0 && c.Desired != null);
         /// <summary>Новые исполнители, рассчитанные на момент предпросмотра.</summary>
         internal readonly HashSet<string> NewPersons = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Справочник тегов, согласованный при явном подтверждении импорта; null для остальных операций.</summary>
+        internal string[] ConfirmedTagCatalog;
     }
 
     /// <summary>Подготовка изменений импорта и списка с общими правилами валидации и конкурентной записи.</summary>
@@ -465,23 +499,40 @@ namespace time_schedule
                 if (!import && (days == 0 || (!string.IsNullOrWhiteSpace(v[4]) && Number(v[4]) != days)))
                 { row.Problem(field, "Проверьте число рабочих дней (" + days + ")", TaskField.Start, TaskField.Finish); return; }
                 field = TaskField.Previous;
-                bool keepPrevious = import && v[6] == null;
-                long previous = keepPrevious ? (old?.TaskNumberAfter ?? 0) : Number(v[6], true);
-                if (previous != 0)
+                long[] listPrevious;
+                if (!import)
+                    listPrevious = TaskMetadata.ParsePredecessors(v[6]);
+                else if (v[6] == null)
+                    listPrevious = old?.Predecessors.ToArray() ?? Array.Empty<long>();
+                else
                 {
-                    if (import && !keepPrevious)
+                    bool full = row.ImportAllPredecessors || v[6].Contains(";");
+                    long[] input = full ? TaskMetadata.ParsePredecessors(v[6]) :
+                        (Number(v[6], true) == 0 ? Array.Empty<long>() : new[] { Number(v[6], true) });
+                    var mapped = new List<long>();
+                    foreach (long parent in input)
                     {
-                        TaskTableChange target;
-                        if (duplicated.Contains(previous)) throw new InvalidDataException("Неоднозначный № " + previous);
-                        if (requested.TryGetValue(previous, out target) && target.Number != 0)
-                            previous = target.Number;
-                        else if (excluded.Contains(previous)) previous = 0;
-                        else throw new InvalidDataException("Нет в пакете: № " + previous);
+                        if (duplicated.Contains(parent)) throw new InvalidDataException("Неоднозначный № " + parent);
+                        if (requested.TryGetValue(parent, out TaskTableChange target) && target.Number != 0)
+                            mapped.Add(target.Number);
+                        else if (!excluded.Contains(parent)) throw new InvalidDataException("Нет в пакете: № " + parent);
                     }
-                    else if (!existing.ContainsKey(previous))
-                        throw new InvalidDataException((import ? "Нет в базе: № " : "Задача для поля «Начать после №» отсутствует в базе: ") + previous);
+                    if (!full && old != null && old.Predecessors.Count > 1)
+                    {
+                        if (mapped.Count == 1 && mapped[0] == old.Predecessors[0])
+                            mapped = old.Predecessors.ToList();
+                        else throw new InvalidDataException("Для изменения нескольких связей откройте настройки импорта и назначьте поле «Начать после №» (полный список).");
+                    }
+                    listPrevious = mapped.ToArray();
                 }
-                if (previous == change.Number) throw new InvalidDataException(import ? "Ссылка на себя" : "Ссылка задачи на саму себя.");
+                foreach (long parent in listPrevious)
+                {
+                    if (parent == change.Number && (old == null || !old.Predecessors.Contains(parent)))
+                        throw new InvalidDataException("Ссылка задачи на саму себя.");
+                    if (!import && !existing.ContainsKey(parent) && (old == null || !old.Predecessors.Contains(parent)))
+                        throw new InvalidDataException("Предшественник отсутствует в базе: № " + parent);
+                }
+                long previous = listPrevious.FirstOrDefault();
                 field = TaskField.Project;
                 string project = v[7] ?? (old == null ? "" : TaskProjectPaths.Format(old.GetTreeProjects()));
                 var tree = old != null && project == TaskProjectPaths.Format(old.GetTreeProjects())
@@ -510,6 +561,23 @@ namespace time_schedule
                 var desired = new Task(status, name, person, change.Number, previous, start, finish,
                     (finish - start).Days + 1, days, color, priority);
                 desired.SetTreeProject(tree);
+                if (old != null) desired.CopyMetadataFrom(old, true);
+                bool sameLinks = old != null && old.Predecessors.SequenceEqual(listPrevious);
+                TaskDependencyMode dependency = old != null && old.Predecessors.Count > 0
+                    ? old.DependencyMode : import ? TaskDependencyMode.Unspecified : TaskDependencyMode.Soft;
+                if (v[(int)TaskField.Dependency] != null && (import || v[(int)TaskField.Dependency] != row.Initial[(int)TaskField.Dependency]))
+                {
+                    field = TaskField.Dependency;
+                    dependency = TaskMetadata.ParseDependency(v[(int)TaskField.Dependency]);
+                    if (listPrevious.Length == 0 && dependency != TaskDependencyMode.Unspecified)
+                        throw new InvalidDataException("Режим связи требует предшественника.");
+                }
+                if (!sameLinks || old.DependencyMode != dependency)
+                    desired.SetPredecessors(listPrevious, dependency);
+                field = TaskField.Tags;
+                if (v[(int)TaskField.Tags] != null) desired.SetTags(TaskMetadata.TagsFromText(v[(int)TaskField.Tags]));
+                field = TaskField.Comment;
+                if (v[(int)TaskField.Comment] != null) desired.SetComment(v[(int)TaskField.Comment]);
                 change.Desired = desired;
                 row.Display = TaskTableRow.Values(desired);
                 if (old != null) row.Before = TaskTableRow.Values(old);
@@ -531,45 +599,57 @@ namespace time_schedule
         /// <summary>Проверяет затронутые связи и цепочки по итоговому графу, не меняя посторонние задачи.</summary>
         /// <param name="plan">Подготовленные значения и ошибки строк.</param>
         /// <param name="snapshot">Актуальный полный граф базы, в том числе невидимые задачи.</param>
-        private static void ValidateGraph(TaskTablePlan plan, ListTasks snapshot)
+        /// <param name="classify">Разрешить начальную классификацию в предпросмотре, но не менять подтверждённый режим при публикации.</param>
+        private static void ValidateGraph(TaskTablePlan plan, ListTasks snapshot, bool classify = true)
         {
-            var graph = snapshot.Tasks.ToDictionary(t => t.Number);
+            var originals = snapshot.Tasks.ToDictionary(t => t.Number);
+            var graph = new Dictionary<long, Task>(originals);
             var prepared = plan.Changes.Where(c => c.Desired != null && c.Row.Error.Length == 0).ToDictionary(c => c.Number);
             foreach (var c in prepared.Values) graph[c.Number] = c.Desired;
-            var changed = prepared.Values.Where(c => c.Existing == null || c.Existing.TaskNumberAfter != c.Desired.TaskNumberAfter ||
-                c.Existing.DateStart != c.Desired.DateStart || c.Existing.DateFinish != c.Desired.DateFinish).ToDictionary(c => c.Number);
-            foreach (var task in graph.Values)
+            foreach (var c in prepared.Values)
             {
-                TaskTableChange own, predecessor;
-                changed.TryGetValue(task.Number, out own);
-                changed.TryGetValue(task.TaskNumberAfter, out predecessor);
-                if (task.TaskNumberAfter == 0 || (own == null && predecessor == null)) continue;
-                Task other;
-                if (!graph.TryGetValue(task.TaskNumberAfter, out other) ||
-                    task.DateStart < BatchTaskCreation.EarliestSuccessor(other.DateFinish, plan.Settings.Holidays))
+                Task task = c.Desired;
+                bool newLinks = c.Existing == null || !c.Existing.Predecessors.SequenceEqual(task.Predecessors);
+                bool dateChange = c.Existing != null && (c.Existing.DateStart != task.DateStart || c.Existing.DateFinish != task.DateFinish);
+                if (classify && task.DependencyMode == TaskDependencyMode.Unspecified && (newLinks || dateChange ||
+                    c.Existing != null && c.Existing.DependencyMode != task.DependencyMode) &&
+                    task.Predecessors.Count != 0 && task.Predecessors.All(n => (newLinks ? graph : originals).ContainsKey(n)))
                 {
-                    if (own != null) own.Row.Problem(TaskField.Previous, "Нарушена дата связи № " + task.Number, TaskField.Start);
-                    else predecessor.Row.Problem(TaskField.Finish, "Нарушена дата связи № " + task.Number);
+                    DateTime finish = task.Predecessors.Max(n => (newLinks ? graph : originals)[n].DateFinish);
+                    if (finish >= DateTimePicker.MaximumDateTime.Date) continue;
+                    DateTime earliest = TaskMetadata.FirstWorkingAfter(finish, plan.Settings.Holidays);
+                    DateTime start = newLinks || c.Existing.DependencyMode != task.DependencyMode ? task.DateStart : c.Existing.DateStart;
+                    if (start >= earliest)
+                    {
+                        task.SetPredecessors(task.Predecessors, start == earliest ? TaskDependencyMode.Hard : TaskDependencyMode.Soft);
+                        c.Row.Display = TaskTableRow.Values(task);
+                        c.Changed = c.Existing == null || !c.Row.Display.SequenceEqual(c.Row.Before);
+                    }
                 }
             }
-            var done = new HashSet<long>();
-            foreach (var c in changed.Values)
+            var changed = prepared.Values.Where(c => c.Existing == null || !c.Existing.Predecessors.SequenceEqual(c.Desired.Predecessors) || c.Existing.DependencyMode != c.Desired.DependencyMode ||
+                c.Existing.DateStart != c.Desired.DateStart || c.Existing.DateFinish != c.Desired.DateFinish).ToDictionary(c => c.Number);
+            if (changed.Count == 0) return;
+            try
             {
-                var visited = new HashSet<long>();
-                long id = c.Number;
-                Task node;
-                while (id != 0 && !done.Contains(id) && graph.TryGetValue(id, out node))
+                var dependencyGraph = TaskDependencyGraph.ForDateChanges(graph.Values, changed.Keys);
+                foreach (TaskDependencyDateChange date in dependencyGraph.Calculate(changed.Keys, plan.Settings.Holidays))
                 {
-                    if (!visited.Add(id)) { c.Row.Problem(TaskField.Previous, "Циклическая связь"); break; }
-                    id = node.TaskNumberAfter;
+                    foreach (var c in changed.Values)
+                        c.Row.Problem(TaskField.Previous, "Требуется пересчёт зависимой задачи № " + date.Number, TaskField.Start);
+                    break;
                 }
-                if (c.Row.Error.Length == 0) done.UnionWith(visited);
+            }
+            catch (Exception ex) when (ex is InvalidDataException || ex is ArgumentException || ex is InvalidOperationException)
+            {
+                foreach (var c in changed.Values) c.Row.Problem(TaskField.Previous, ex.Message, TaskField.Start);
             }
         }
 
         /// <summary>Подтверждает ровно показанный план под штатными блокировками, сохраняя чужие изменения.</summary>
         /// <param name="plan">Подтверждённые пользователем значения и версии.</param>
-        internal static BatchTaskResult Commit(TaskTablePlan plan)
+        /// <param name="intent">Согласованная причина и состав записи истории.</param>
+        internal static BatchTaskResult Commit(TaskTablePlan plan, DateJournalIntent intent = null)
         {
             var result = new BatchTaskResult();
             try
@@ -581,14 +661,16 @@ namespace time_schedule
                 TaskStore.UpdatePersonsAndTasks(plan.File, (people, tasks) =>
                 {
                     plan.Settings.Verify();
+                    if (plan.ConfirmedTagCatalog != null && !plan.ConfirmedTagCatalog.SequenceEqual(tasks.TagCatalog))
+                        throw new TaskConflictException("Справочник тегов изменился. Обновите проверку импорта.");
                     var existing = tasks.Tasks.ToDictionary(t => t.Number);
                     foreach (var c in plan.Changes.Where(c => c.Existing == null))
                         if (existing.ContainsKey(c.Number)) throw new TaskConflictException("Номер " + c.Number + " занят. Повторите предпросмотр.");
-                    ValidateGraph(plan, tasks);
+                    ValidateGraph(plan, tasks, false);
                     if (!plan.Valid) throw new TaskConflictException("Зависимости изменились. Повторите предпросмотр.");
                     foreach (var c in plan.Changes.Where(c => c.Changed))
                         Apply(c, people, tasks, existing, result);
-                }, expected, null, publishPersonsOnlyIfAdded: true);
+                }, expected, null, publishPersonsOnlyIfAdded: true, intent: intent);
                 result.Status = BatchPublicationStatus.Published;
             }
             catch (BatchPublicationException ex) { result.Status = ex.Status; result.Error = ex; }
@@ -626,7 +708,7 @@ namespace time_schedule
                 if (task.DateStart != desired.DateStart || task.DateFinish != desired.DateFinish ||
                     task.CountWorkingDays != desired.CountWorkingDays)
                     task.ApplyVerifiedDateRange(desired.DateStart, desired.DateFinish, desired.CountWorkingDays);
-                task.SetTaskNumberAfter((int)desired.TaskNumberAfter); task.SetTaskColor(desired.Color);
+                task.CopyMetadataFrom(desired, true); task.SetTaskColor(desired.Color);
                 task.SetTaskStatus(desired.Status); task.SetPriority((int)desired.Priority);
                 if (TaskProjectPaths.Format(task.GetTreeProjects()) != TaskProjectPaths.Format(desired.GetTreeProjects()))
                     task.SetTreeProject(desired.GetTreeProjects());

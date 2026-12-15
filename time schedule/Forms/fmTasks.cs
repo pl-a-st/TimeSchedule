@@ -21,6 +21,10 @@ namespace time_schedule
         private readonly string taskFile;
         /// <summary>Изначально показанный согласованный снимок базы.</summary>
         private ListTasks snapshot;
+        /// <summary>История того же согласованного снимка, читается один раз на смену корня.</summary>
+        private DateJournalIndex journal;
+        /// <summary>Корень истории, соответствующий сохранённому индексу.</summary>
+        private string journalHash;
         /// <summary>Справочник согласованного снимка.</summary>
         private ListPersons people;
         /// <summary>Снимок календаря и дерева.</summary>
@@ -55,9 +59,12 @@ namespace time_schedule
             taskFile = Path.GetFullPath(Dals.TakeMainPathFile(Constants.TASKS_BIN));
             InitializeComponent();
             table.Configure(false, Program.UserType == UserType.Admin);
+            table.ShowColumn("DateJournal");
+            table.JournalRequested += row => DateJournalDialogs.Open(this, taskFile, row.Original.PersistentId);
             table.EditRequested += ApplyEdit;
             table.SpecialEdit += (field, rows) => EditSpecialFor(field, rows);
             table.ExternalFilter = Matches;
+            table.PredecessorFilterSource = () => snapshot?.Tasks.Select(TaskTableRow.FromTask) ?? Enumerable.Empty<TaskTableRow>();
             table.FiltersApplied += (s, e) => UpdateScope();
         }
 
@@ -116,7 +123,12 @@ namespace time_schedule
                 plan = previewPlan = null;
                 if (refreshCalendar) Form1Delegat.LoadRefreshForm(Statuses.ProgressBar.Use);
                 var selected = new HashSet<long>(table.CheckedItems.Where(r => r.Original != null).Select(r => r.Original.Number));
-                snapshot = TaskStore.ReadProject(taskFile, out people);
+                snapshot = TaskStore.ReadProject(taskFile, out people, out string hash);
+                if (journal == null || journalHash != hash)
+                {
+                    journal = DateJournalIndex.Read(taskFile, hash);
+                    journalHash = hash;
+                }
                 settings = BatchSettings.Read(taskFile);
                 table.Persons = people.Persons.Select(p => p.PersonFamaly).ToArray();
                 table.ProjectTree = settings.Tree;
@@ -130,6 +142,7 @@ namespace time_schedule
                     var retained = preserved.ToDictionary(r => r.Original.Number);
                     rows = rows.Where(r => !retained.ContainsKey(r.Original.Number)).Concat(preserved).ToList();
                 }
+                AssignJournal(rows);
                 table.SetItems(rows); uncertain = false;
                 lblStatus.Text = "Выберите задачи флажками для экспорта и групповых операций.";
                 if (preserved != null && preserved.Length > 0) Recheck(); else SetControls();
@@ -138,6 +151,13 @@ namespace time_schedule
             {
                 uncertain = true; ReportError("Не удалось обновить список", ex); SetControls();
             }
+        }
+
+        /// <summary>Наполняет строки из индекса истории, включая скрытые каскадные задачи.</summary>
+        private void AssignJournal(IEnumerable<TaskTableRow> rows)
+        {
+            foreach (var row in rows)
+                row.LatestJournal = row.Original == null ? null : journal?.Latest(row.Original.PersistentId);
         }
 
         /// <summary>Сохраняет прежние быстрые фильтры по диапазону, просрочке, статусу и названию.</summary>
@@ -151,7 +171,9 @@ namespace time_schedule
             if (cBxNotStarted.Checked && !(task.DateStart.Date < DateTime.Now.Date && task.Status == TaskStatus.New)) return false;
             if (statusFilter.SelectedIndex > 0 && (int)task.Status != statusFilter.SelectedIndex - 1) return false;
             string text = tBxTargetTask.Text;
-            return task.Name.IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0 || task.Number.ToString().Contains(text);
+            return task.Name.IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0 || task.Number.ToString().Contains(text) ||
+                TaskMetadata.TagsFromText(row.Display[(int)TaskField.Tags]).Any(t => t.IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0) ||
+                (row.Display[(int)TaskField.Comment] ?? "").IndexOf(text, StringComparison.CurrentCultureIgnoreCase) >= 0;
         }
 
         /// <summary>Меняет только видимость, сохраняя выделение и черновики.</summary>
@@ -176,6 +198,7 @@ namespace time_schedule
                     new HashSet<TaskTableRow>(table.VisibleItems));
                 if (added.Length > 0)
                 {
+                    AssignJournal(added);
                     table.SetItems(table.Items.Concat(added));
                 }
                 QueuePreview();
@@ -277,7 +300,10 @@ namespace time_schedule
                 MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             if (Maintenance.ShutdownRequested) return;
             Trace.WriteLine("TimeSchedule tasks confirmed: rows=" + confirmed.Changes.Count + "; hidden drafts=" + preserved.Length);
-            var result = TaskTableBatch.Commit(confirmed);
+            DateJournalIntent journal;
+            try { if (!DateJournalDialogs.ApprovePlan(this, confirmed, DateJournalSource.Table, out journal)) return; }
+            catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Не удалось согласовать журнал", ex); return; }
+            var result = TaskTableBatch.Commit(confirmed, journal);
             if (result.Error == null && result.Status == BatchPublicationStatus.Published)
             {
                 Reload(true, preserved); return;
@@ -374,8 +400,99 @@ namespace time_schedule
         private void EditSpecialFor(int field, TaskTableRow[] rows)
         {
             if (Program.UserType != UserType.Admin || uncertain || settings == null || Maintenance.ShutdownRequested) return;
-            try { if (fmExcelImport.EditGroupValue(this, rows, field, settings, Program.TaskColor)) Recheck(); }
+            try
+            {
+                if (field == (int)TaskField.Tags) { if (EditTags(rows)) Recheck(); }
+                else if (field == (int)TaskField.Comment) { if (EditComments(rows)) Recheck(); }
+                else if (field == (int)TaskField.Previous) EditPredecessors(rows);
+                else if (fmExcelImport.EditGroupValue(this, rows, field, settings, Program.TaskColor)) Recheck();
+            }
             catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Не удалось изменить параметр", ex); }
+        }
+
+        /// <summary>Открывает ту же таблицу выбора, что карточка; применяет изменения через общий граф черновика.</summary>
+        /// <param name="rows">Одна задача или подтверждённая группа.</param>
+        private void EditPredecessors(TaskTableRow[] rows)
+        {
+            if (rows.Length == 0) return;
+            if (rows.Length > 1 && ThemedMessageBox.Show(this, "Заменить предшественников у " + rows.Length + " выбранных задач?",
+                "Групповое изменение", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+            long[] initial = TaskMetadata.ParsePredecessors(rows[0].Input[(int)TaskField.Previous]);
+            if (rows.Length > 1)
+                initial = initial.Where(n => rows.All(r => TaskMetadata.ParsePredecessors(r.Input[(int)TaskField.Previous]).Contains(n))).ToArray();
+            using (var dialog = new TaskPredecessorEditor(snapshot.Tasks, settings.Tree, rows.Select(r => r.Original.Number), initial))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                ApplyEdit(rows, (int)TaskField.Previous, TaskMetadata.PredecessorText(dialog.Numbers), TaskDateMode.KeepDays);
+            }
+        }
+
+        /// <summary>Редактирует порядок одиночной задачи либо добавляет/удаляет теги у отмеченной видимой группы.</summary>
+        /// <param name="rows">Только переданные видимые задачи.</param>
+        private bool EditTags(TaskTableRow[] rows)
+        {
+            if (rows.Length == 0) return false;
+            int field = (int)TaskField.Tags;
+            bool group = rows.Length > 1;
+            var initial = group ? Array.Empty<string>() : TaskMetadata.TagsFromText(rows[0].Input[field]);
+            using (var dialog = new TaskTagsEditor(taskFile, initial, true, group, RebaseCatalogChange))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return false;
+                var selected = new HashSet<string>(dialog.Tags, StringComparer.OrdinalIgnoreCase);
+                foreach (var row in rows)
+                {
+                    var existing = TaskMetadata.TagsFromText(row.Input[field]);
+                    var next = !group ? dialog.Tags : dialog.RemoveFromGroup
+                        ? existing.Where(t => !selected.Contains(t)).ToArray()
+                        : TaskMetadata.NormalizeTags(existing.Concat(dialog.Tags));
+                    row.Input[field] = TaskMetadata.TagText(next);
+                }
+                return true;
+            }
+        }
+
+        /// <summary>Обновляет только версии, совпадавшие со снимком до собственной правки справочника; сохраняет черновики.</summary>
+        /// <param name="before">Снимок подтверждённых назначений до правки.</param>
+        /// <param name="after">Опубликованный снимок после правки справочника.</param>
+        /// <param name="oldTag">Прежнее имя.</param>
+        /// <param name="newTag">Новое имя или null при удалении.</param>
+        private void RebaseCatalogChange(ListTasks before, ListTasks after, string oldTag, string newTag)
+        {
+            catalogWasChanged = true;
+            int tags = (int)TaskField.Tags;
+            var prior = before.Tasks.ToDictionary(t => t.Number);
+            var current = after.Tasks.ToDictionary(t => t.Number);
+            foreach (var row in table.Items)
+            {
+                row.Input[tags] = TaskMetadata.TagText(TaskMetadata.ReplaceTag(TaskMetadata.TagsFromText(row.Input[tags]), oldTag, newTag));
+                long id = row.Original.Number;
+                if (prior.TryGetValue(id, out Task old) && current.TryGetValue(id, out Task task) &&
+                    old.Tags.Contains(oldTag, StringComparer.OrdinalIgnoreCase) && row.Revision == TaskStore.Fingerprint(old))
+                {
+                    row.Original = task;
+                    row.Revision = TaskStore.Fingerprint(task);
+                    row.Initial[tags] = TaskMetadata.TagText(task.Tags);
+                }
+            }
+            // Актуализируем только собственные изменения; версии строк остаются отдельным барьером конфликта.
+            snapshot = after;
+            Recheck();
+        }
+
+        /// <summary>Открывает полный текст; групповая замена требует явного согласия.</summary>
+        /// <param name="rows">Переданные видимые задачи.</param>
+        private bool EditComments(TaskTableRow[] rows)
+        {
+            if (rows.Length == 0) return false;
+            int field = (int)TaskField.Comment;
+            if (rows.Length > 1 && ThemedMessageBox.Show(this, "Заменить комментарий у " + rows.Length + " выбранных задач?",
+                "Групповое изменение", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return false;
+            using (var dialog = new TaskCommentEditor(rows.Length == 1 ? rows[0].Input[field] : "", true))
+            {
+                if (dialog.ShowDialog(this) != DialogResult.OK) return false;
+                foreach (var row in rows) row.Input[field] = dialog.Comment;
+                return true;
+            }
         }
 
         /// <summary>Заменяет выбранные ветви в черновике.</summary>
@@ -420,11 +537,11 @@ namespace time_schedule
                 }
                 int dependents = expected.Count - numbers.Length;
                 string message = "Удалить видимые задачи из базы (" + numbers.Length + ")?";
-                if (dependents > 0) message += "\nБудут разорваны связи непосредственных потомков: " + dependents + ". Даты сохранятся.";
+                if (dependents > 0) message += "\nБудут разорваны связи непосредственных потомков: " + dependents + ". Остальные связи и даты сохранятся; жёсткая связь с появившимся зазором станет мягкой.";
                 if (ThemedMessageBox.Show(this, message, "Удаление задач", MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 Result result = Program.SaveProgramData(() => TaskStore.DeleteWithDirectDependents(
-                    Program.ListTasksAllPersonToSave, numbers, expected), expected);
+                    Program.ListTasksAllPersonToSave, numbers, expected, BatchSettings.ReadHolidays(taskFile)), expected);
                 if (result != Result.Sucess)
                 {
                     if (result == Result.Error) { uncertain = true; SetControls(); }
@@ -465,10 +582,18 @@ namespace time_schedule
                 string template = Path.Combine(Dals.ProjectFolderPath, "шаблон.xlsm");
                 var store = ExcelMappingStore.Load();
                 if (store.Warning != null) ThemedMessageBox.Show(this, store.Warning);
-                using (var dialog = new fmExcelMapping(true, template, store.Last(true), null, null, path, rows.Length))
+                var profile = store.Last(true);
+                ExcelExportPlan previous = null;
+                while (!Maintenance.ShutdownRequested)
                 {
-                    if (dialog.ShowDialog(this) != DialogResult.OK || Maintenance.ShutdownRequested) return;
-                    ExportSelected(dialog.OutputPath, export, dialog.ExportPlan.OutputHash != null, dialog.ExportPlan);
+                    using (var dialog = new fmExcelMapping(true, template, profile, null, null, path, rows.Length))
+                    {
+                        if (previous != null) dialog.RestoreExportSettings(previous);
+                        if (dialog.ShowDialog(this) != DialogResult.OK || Maintenance.ShutdownRequested) return;
+                        path = dialog.OutputPath; profile = dialog.Selected; previous = dialog.ExportPlan;
+                    }
+                    previous.Journal = journal;
+                    if (ExportSelected(path, export, previous.OutputHash != null, previous, profile)) return;
                 }
             }
             catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Не удалось подготовить экспорт Excel", ex); }
@@ -479,7 +604,9 @@ namespace time_schedule
         /// <param name="export">Снимок точно выбранных задач.</param>
         /// <param name="overwrite">Подтверждённая замена существующей книги.</param>
         /// <param name="plan">Подтверждённая область и ревизии файлов Excel.</param>
-        private void ExportSelected(string path, ListTasks export, bool overwrite, ExcelExportPlan plan)
+        /// <param name="profile">Именно выбранный пользователем профиль, а не техническая раскладка вывода.</param>
+        /// <returns>False при отказе записи, когда нужно вернуть окно настройки; true при завершении операции.</returns>
+        private bool ExportSelected(string path, ListTasks export, bool overwrite, ExcelExportPlan plan, ExcelMapping profile)
         {
             Exception exportError = null; bool workerStarted = false;
             using (var progressForm = new fmProgressBar())
@@ -504,15 +631,16 @@ namespace time_schedule
                 progressForm.ShowDialog(this);
                 if (workerStarted) worker.Join();
             }
-            if (exportError != null) { ReportError("Не удалось сформировать файл Excel", exportError); return; }
-            if (!workerStarted || Maintenance.ShutdownRequested) return;
-            try { ExcelMappingStore.Remember(plan.Mapping); }
+            if (exportError != null) { ReportError("Не удалось сформировать файл Excel", exportError); return false; }
+            if (!workerStarted || Maintenance.ShutdownRequested) return true;
+            try { ExcelMappingStore.Remember(profile); }
             catch (Exception ex) when (ExcelMappingStore.IsSettingsError(ex))
             { ReportError("Книга сохранена, но не удалось запомнить шаблон", ex); }
             if (ThemedMessageBox.Show(this, "Книга сохранена: " + path + "\nОткрыть её?", "Экспорт",
-                MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return true;
             try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
             catch (Exception ex) when (IsRecoverable(ex)) { ReportError("Книга сохранена, но не открылась", ex); }
+            return true;
         }
 
         /// <summary>Записывает диагностическую причину и отображает её пользователю.</summary>
@@ -527,6 +655,17 @@ namespace time_schedule
             !(ex is AccessViolationException) && !(ex is ThreadAbortException) && !(ex is StackOverflowException);
 
         /// <summary>Обычный выход требует подтверждения отмены черновика; обслуживание закрывает без запроса.</summary>
+        /// <summary>Независимые изменения справочника требуют обновления календаря после закрытия окна.</summary>
+        private bool catalogWasChanged;
+
+        /// <summary>После закрытия обновляет календарь, даже если локальное изменение задач было отменено.</summary>
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            base.OnFormClosed(e);
+            if (catalogWasChanged && !Maintenance.ShutdownRequested)
+                Form1Delegat.LoadRefreshForm(Statuses.ProgressBar.Use);
+        }
+
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             base.OnFormClosing(e);

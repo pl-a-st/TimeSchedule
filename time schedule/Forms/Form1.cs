@@ -117,6 +117,7 @@ namespace time_schedule
         {
             Program.fmMain = this;
             InitializeComponent();
+            InitializeMainTagMenu();
 #if DEBUG
             InitializeTestFormsMenu();
 #endif
@@ -354,7 +355,10 @@ namespace time_schedule
         /// <summary>Формирует общую подсказку для WinForms-кнопки и рисуемой полосы задачи.</summary>
         private static string GetTaskToolTipText(Task task)
         {
-            return CalendarCanvas.TaskHint(task);
+            var numbers = new HashSet<long>(task.Predecessors);
+            var names = Program.ListTasksAllPersonToSave.Tasks.Where(t => numbers.Contains(t.Number))
+                .ToDictionary(t => t.Number, t => t.Name);
+            return CalendarCanvas.TaskHint(task, predecessorNames: names);
         }
 
         /// <summary>Обработчик очереди UI, ожидающий завершения ближайшего цикла Paint.</summary>
@@ -1158,6 +1162,7 @@ namespace time_schedule
             {
                 Trace.WriteLine("TimeSchedule calendar and person vertical scroll restore failed: " + ex);
             }
+            UpdateCalendarViewport();
         }
         public void ScrollToZero()
         {
@@ -1777,8 +1782,21 @@ namespace time_schedule
             myScrollBar.Enabled = false;
             SetNewTextForForm();
             LoadRefreshForm();
+            RememberInitialProject();
             plForDate.Enabled = true;
             btnNewTask.Visible = false;
+        }
+
+        /// <summary>Публикует мигрированный или впервые подтверждённый выбор только после загрузки действительного проекта.</summary>
+        private void RememberInitialProject()
+        {
+            if (!lastCalendarRefreshSucceeded || !Dals.ProjectSelectionNeedsRemember) return;
+            try { Dals.RememberProjectSelection(); }
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex))
+            {
+                Trace.WriteLine("TimeSchedule initial project preference: " + ex);
+                ThemedMessageBox.Show(this, "Проект открыт, но выбранный каталог не запомнен: " + ex.Message);
+            }
         }
 
         private void CalendarTasks_MouseWheel(object sender, MouseEventArgs e)
@@ -1909,16 +1927,19 @@ namespace time_schedule
             int locationX = CalendarCanvas.DateOffset(Program.PoolTextBox.ListTextBoxes.Select(box => box.Date), targetDateTime);
             try
             {
-                plMain.HorizontalScroll.Value = locationX;
-                plMain.HorizontalScroll.Value = locationX;
-                plForDate.HorizontalScroll.Value = locationX;
-                plForDate.HorizontalScroll.Value = locationX;
+                int x = Math.Min(ClampCalendarScroll(plMain.HorizontalScroll, locationX),
+                    ClampCalendarScroll(plForDate.HorizontalScroll, locationX));
+                plMain.HorizontalScroll.Value = x;
+                plMain.HorizontalScroll.Value = x;
+                plForDate.HorizontalScroll.Value = x;
+                plForDate.HorizontalScroll.Value = x;
             }
             catch (Exception ex)
             {
                 Trace.WriteLine("TimeSchedule scroll to date failed: " + ex);
             }
             HorizontalScrollValue = plMain.HorizontalScroll.Value;
+            UpdateCalendarViewport();
             if (targetDateTime.Date >= MaxDateFinish.Date)
                 TraceCalendarScrollBounds("scroll-to-last-date");
             LoadTaskButtons();
@@ -2159,79 +2180,65 @@ namespace time_schedule
             ChangeProject(Statuses.WorkWithProject.LoadProject);
         }
 
-        /// <summary>
-        /// Загружает выбранный проект и возвращает прежний путь, если обновление не завершилось.
-        /// PROJECT.txt хранит только выбор пользователя; файлы задач при откате не меняются.
-        /// </summary>
-        /// <param name="operation">Создание или выбор проекта.</param>
+        /// <summary>Переключает каталог только после проверки выбора; персональный путь публикуется после успешной отрисовки.</summary>
+        /// <param name="operation">Создание, именованный проект или непосредственный выбор папки.</param>
         private void ChangeProject(Statuses.WorkWithProject operation)
         {
+            if (OwnedForms.Any(form => !form.IsDisposed && form.Visible))
+            {
+                ThemedMessageBox.Show(this, "Закройте открытые окна задач и настроек перед сменой проекта.");
+                return;
+            }
             string previousFolder = Dals.ProjectSelectionPath;
             string previousResolved = Dals.ProjectFolderPath;
-            byte[] previousSelection = null;
-            bool selectionChanged = false;
+            bool switching = false;
             try
             {
-                previousSelection = TaskStore.ReadOptionalBytes(Dals.ProjectSelectionFile);
-                Dals.WriteMainPathFolder(operation == Statuses.WorkWithProject.NewProject
-                    ? "Проект" : "", operation);
-                selectionChanged = !string.Equals(previousResolved, Dals.ProjectFolderPath,
-                    StringComparison.OrdinalIgnoreCase);
-                if (!selectionChanged)
-                    return;
-
-                Maintenance.CheckSelection(Dals.ProjectFolderPath);
+                string selected = Dals.ChooseProjectFolder(operation);
+                if (selected == null || string.Equals(previousResolved.TrimEnd('\\', '/'),
+                    Dals.ResolveProjectFolder(selected).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase)) return;
+                Dals.SetProjectFolderPath(selected);
+                switching = true;
                 ZeroingScrolss();
                 LoadRefreshForm(Statuses.ProgressBar.Use);
-                if (!lastCalendarRefreshSucceeded)
-                    return;
-
+                if (!lastCalendarRefreshSucceeded) return;
                 SetNewTextForForm();
                 ScrollToDate(DateTime.Now.Date);
-                selectionChanged = false;
+                Dals.RememberProjectSelection();
+                switching = false;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
-                ex is InvalidDataException || ex is InvalidOperationException || ex is ArgumentException)
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex) ||
+                ex is InvalidDataException || ex is InvalidOperationException)
             {
                 Trace.WriteLine("TimeSchedule project switch failed: " + ex);
-                ThemedMessageBox.Show("Не удалось открыть проект. " + ex.Message,
+                ThemedMessageBox.Show(this, "Не удалось открыть или запомнить проект. " + ex.Message,
                     "Ошибка выбора проекта", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
             finally
             {
-                if (selectionChanged)
-                    RestoreProjectSelection(previousFolder, previousSelection);
+                if (switching) RestoreProjectSelection(previousFolder);
             }
         }
 
-        /// <summary>
-        /// Возвращает прежний выбор и изображение календаря после неудачной загрузки,
-        /// не изменяя файлы задач ни одного из проектов.
-        /// </summary>
-        /// <param name="previousFolder">Рабочий каталог до переключения.</param>
-        /// <param name="previousSelection">Исходное содержимое PROJECT.txt или null.</param>
-        private void RestoreProjectSelection(string previousFolder, byte[] previousSelection)
+        /// <summary>Возвращает прежний каталог и согласованный календарь при отказе новой загрузки или сохранения настройки.</summary>
+        /// <param name="previousFolder">Предыдущая строка выбора проекта.</param>
+        private void RestoreProjectSelection(string previousFolder)
         {
             try
             {
                 Dals.SetProjectFolderPath(previousFolder);
-                if (previousSelection == null)
-                {
-                    if (File.Exists(Dals.ProjectSelectionFile))
-                        File.Delete(Dals.ProjectSelectionFile);
-                }
-                else
-                    File.WriteAllBytes(Dals.ProjectSelectionFile, previousSelection);
                 SetNewTextForForm();
-                if (!plMain.Visible || !plForDate.Visible)
-                    LoadRefreshForm();
+                LoadRefreshForm();
+                if (lastCalendarRefreshSucceeded) return;
+                throw new IOException("Предыдущий календарь не удалось перечитать.");
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
-                ex is InvalidOperationException || ex is ArgumentException)
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex) ||
+                ex is InvalidOperationException || ex is InvalidDataException)
             {
                 Trace.WriteLine("TimeSchedule project rollback failed: " + ex);
-                ThemedMessageBox.Show("Не удалось восстановить предыдущий проект. " + ex.Message,
+                ThemedMessageBox.Show(this, "Не удалось восстановить предыдущий проект. Программа будет закрыта. " + ex.Message,
                     "Ошибка восстановления выбора проекта", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Close();
             }
         }
 
@@ -2255,6 +2262,42 @@ namespace time_schedule
             PlPersonButtonYSaved = 0;
 
         }
+        /// <summary>Восстанавливает пользовательскую настройку подписи полос календаря в пункте меню Designer.</summary>
+        private void InitializeMainTagMenu()
+        {
+            if (System.ComponentModel.LicenseManager.UsageMode == System.ComponentModel.LicenseUsageMode.Designtime) return;
+            try { CalendarDisplayPreferences.Load(); }
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex))
+            {
+                Trace.WriteLine("TimeSchedule calendar preference: " + ex);
+                ThemedMessageBox.Show("Не удалось восстановить настройку основного тега: " + ex.Message);
+            }
+            mainTagMenuItem.Checked = CalendarDisplayPreferences.ShowMainTag;
+        }
+
+        /// <summary>Открывает журнал текущего проекта через статическую команду меню.</summary>
+        private void JournalMenuItem_Click(object sender, EventArgs e) => DateJournalDialogs.OpenProject(this);
+
+        /// <summary>Открывает штатный выбор рабочей директории проекта.</summary>
+        private void ChooseProjectDirectoryMenuItem_Click(object sender, EventArgs e) => ChangeProject(Statuses.WorkWithProject.LoadDirectory);
+
+        /// <summary>Изменяет только видимые подписи, без пересчёта календаря и записи задач.</summary>
+        private void MainTagMenuItem_Click(object sender, EventArgs e)
+        {
+            try { CalendarDisplayPreferences.SetShowMainTag(mainTagMenuItem.Checked); }
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex))
+            {
+                mainTagMenuItem.Checked = CalendarDisplayPreferences.ShowMainTag;
+                Trace.WriteLine("TimeSchedule calendar preference: " + ex);
+                ThemedMessageBox.Show(this, "Не удалось сохранить режим основного тега: " + ex.Message);
+                return;
+            }
+            if (Program.ListTaskButtons != null)
+                foreach (var task in Program.ListTaskButtons.TaskButtons)
+                    foreach (Button button in task.Buttons) button.Text = CalendarCanvas.TaskCaption(task.Task);
+            pBForLine.Invalidate();
+        }
+
         /// <summary>Обновляет заголовок окна при открытии или смене проекта.</summary>
         private void SetNewTextForForm()
         {
@@ -2866,6 +2909,8 @@ namespace time_schedule
 
         /// <summary>Команда дублирования задачи, доступная администратору.</summary>
         private ToolStripMenuItem canvasPilotDuplicateMenuItem;
+        /// <summary>Явное дублирование с происхождением истории; доступно только администраторам.</summary>
+        private ToolStripMenuItem canvasPilotDuplicateHistoryMenuItem;
 
         /// <summary>Команда удаления, доступность которой зависит от прав пользователя.</summary>
         private ToolStripMenuItem canvasPilotDeleteMenuItem;
@@ -3047,6 +3092,13 @@ namespace time_schedule
                     DuplicateCanvasPilotTask(selected);
             });
             canvasPilotTaskMenu.Items.Add(canvasPilotDuplicateMenuItem);
+            canvasPilotDuplicateHistoryMenuItem = new ToolStripMenuItem("Дублировать с историей", null, (sender, e) =>
+            {
+                TaskButton selected = canvasPilotContextTask;
+                canvasPilotContextTask = null;
+                if (selected != null) DuplicateCanvasPilotTask(selected, true);
+            });
+            canvasPilotTaskMenu.Items.Add(canvasPilotDuplicateHistoryMenuItem);
             canvasPilotMoveMenuItem = new ToolStripMenuItem("Переместить", null, (sender, e) =>
             {
                 TaskButton selected = canvasPilotContextTask;
@@ -3287,7 +3339,7 @@ namespace time_schedule
                 canvasPilotContextTask = target;
                 canvasPilotContextPoint = location;
                 canvasPilotMoveMenuItem.Enabled = Program.UserType == UserType.Admin;
-                canvasPilotDuplicateMenuItem.Enabled = Program.UserType == UserType.Admin;
+                canvasPilotDuplicateMenuItem.Enabled = canvasPilotDuplicateHistoryMenuItem.Enabled = Program.UserType == UserType.Admin;
                 canvasPilotDeleteMenuItem.Enabled = Program.UserType == UserType.Admin;
                 foreach (ToolStripMenuItem item in canvasPilotStatusMenuItem.DropDownItems)
                     item.Checked = (TaskStatus)item.Tag == target.Task.Status;
@@ -3389,7 +3441,7 @@ namespace time_schedule
                 long parentNumber = chain[i].Number;
                 foreach (Task candidate in allTasks)
                 {
-                    if (candidate.TaskNumberAfter == parentNumber &&
+                    if (candidate.Predecessors.Contains(parentNumber) &&
                         visited.Add(candidate.Number))
                         chain.Add(candidate);
                 }
@@ -3436,10 +3488,10 @@ namespace time_schedule
                 pBForLine.Invalidate();
             }
             catch (Exception ex) when (ex is ArgumentOutOfRangeException ||
-                ex is InvalidOperationException || ex is OverflowException)
+                ex is InvalidOperationException || ex is OverflowException || ex is InvalidDataException)
             {
                 Trace.WriteLine("TimeSchedule canvas-drag preview failed: " + ex);
-                CancelCanvasPilotDragPreview();
+                ClearCanvasPilotDragPreview();
             }
         }
 
@@ -3478,7 +3530,7 @@ namespace time_schedule
                 pBForLine.Invalidate();
             }
             catch (Exception ex) when (ex is ArgumentOutOfRangeException ||
-                ex is InvalidOperationException || ex is OverflowException)
+                ex is InvalidOperationException || ex is OverflowException || ex is InvalidDataException)
             {
                 Trace.WriteLine("TimeSchedule canvas-resize preview failed: " + ex);
                 ClearCanvasPilotDragPreview();
@@ -3501,19 +3553,7 @@ namespace time_schedule
             projectedRoot.ChangeDateRange(start, finish);
             preview.ProjectedTasks.Add(projectedRoot.Number, projectedRoot);
 
-            if (canvasPilotDragMode == CalendarGrabMode.ResizeFinish)
-            {
-                for (int i = 1; i < canvasPilotDragChain.Count; i++)
-                {
-                    Task original = canvasPilotDragChain[i];
-                    Task parent;
-                    if (!preview.ProjectedTasks.TryGetValue(original.TaskNumberAfter, out parent))
-                        throw new InvalidOperationException("Не удалось рассчитать цепочку зависимостей.");
-                    DateTime newStart = AddCanvasPilotWorkingDays(parent.DateFinish, 2);
-                    preview.ProjectedTasks.Add(original.Number,
-                        CloneCanvasPilotTaskAt(original, newStart, original.PersonFamaly));
-                }
-            }
+            CompleteCanvasPilotDependencyProjection(preview, projectedRoot);
 
             CompleteCanvasPilotPreviewLayout(preview);
             if (canvasPilotPreviewLogged++ < 8)
@@ -3578,28 +3618,11 @@ namespace time_schedule
                 StartDate = startDate,
                 PersonName = personName
             };
-            Dictionary<long, Task> projected = new Dictionary<long, Task>();
-            foreach (Task original in canvasPilotDragChain)
-            {
-                DateTime proposedDate = startDate;
-                string proposedPerson = personName;
-                if (original.Number != canvasPilotDragRoot.Task.Number)
-                {
-                    proposedPerson = original.PersonFamaly;
-                    Task parent;
-                    if (!projected.TryGetValue(original.TaskNumberAfter, out parent))
-                        continue;
-                    proposedDate = AddCanvasPilotWorkingDays(parent.DateFinish, 2);
-                }
-                Task clone = CloneCanvasPilotTaskAt(original, proposedDate, proposedPerson);
-                if (original.Number == canvasPilotDragRoot.Task.Number &&
-                    original.PersonFamaly != personName)
-                    clone.SetPlaceInSynhTask(0);
-                projected[clone.Number] = clone;
-            }
-
-            foreach (Task task in projected.Values)
-                preview.ProjectedTasks.Add(task.Number, task);
+            Task clone = CloneCanvasPilotTaskAt(canvasPilotDragRoot.Task, startDate, personName);
+            if (canvasPilotDragRoot.Task.PersonFamaly != personName) clone.SetPlaceInSynhTask(0);
+            preview.ProjectedTasks.Add(clone.Number, clone);
+            CompleteCanvasPilotDependencyProjection(preview, clone);
+            var projected = preview.ProjectedTasks;
             CompleteCanvasPilotPreviewLayout(preview);
             if (canvasPilotPreviewLogged++ < 8)
                 Trace.WriteLine("TimeSchedule canvas-drag: phase=preview root=" +
@@ -3610,6 +3633,55 @@ namespace time_schedule
                     string.Join(",", projected.Values.Select(task => task.Number + ":" +
                         task.DateStart.ToString("yyyy-MM-dd"))));
             return preview;
+        }
+
+        /// <summary>Вычисляет предварительные интервалы по тому же графу, что карточка и таблица.</summary>
+        /// <param name="preview">Независимые копии задач для отрисовки.</param>
+        /// <param name="root">Новые даты и исполнитель изменяемой задачи.</param>
+        private void CompleteCanvasPilotDependencyProjection(CanvasPilotDragPreview preview, Task root)
+        {
+            var source = Program.ListTasksAllPersonToSave.Tasks.Select(t => t.Number == root.Number ? root : t).ToArray();
+            var graph = TaskDependencyGraph.ForDateChange(source, root.Number);
+            var holidays = Program.listNonWorkingDays.NonWorkingDays;
+            if (canvasPilotDragMode == CalendarGrabMode.ResizeStart)
+            {
+                ValidateCanvasPilotRoot(graph, root, holidays);
+                return;
+            }
+            var changes = graph.Calculate(new[] { root.Number }, holidays).ToDictionary(c => c.Number);
+            foreach (Task original in canvasPilotDragChain.Where(t => t.Number != root.Number))
+            {
+                Task copy = CloneCanvasPilotTaskForLayout(original);
+                if (changes.TryGetValue(copy.Number, out TaskDependencyDateChange date))
+                    copy.ApplyVerifiedDateRange(date.Start, date.Finish, date.WorkingDays);
+                preview.ProjectedTasks.Add(copy.Number, copy);
+            }
+        }
+
+        /// <summary>Проверяет границу корня без расчёта потомков при изменении только начала.</summary>
+        /// <param name="graph">Актуальные предшественники.</param>
+        /// <param name="root">Изменяемая задача.</param>
+        /// <param name="holidays">Календарь рабочих дней.</param>
+        private static void ValidateCanvasPilotRoot(TaskDependencyGraph graph, Task root, ICollection<DateTime> holidays)
+        {
+            if (root.Predecessors.Count == 0) return;
+            DateTime earliest = graph.EarliestStart(root, holidays);
+            if (root.DependencyMode == TaskDependencyMode.Unspecified || root.DateStart < earliest ||
+                root.DependencyMode == TaskDependencyMode.Hard && root.DateStart != earliest)
+                throw new InvalidDataException("Начало не соответствует выбранному режиму связи.");
+        }
+
+        /// <summary>Повторно проверяет рассчитанные интервалы под блокировкой, включая внешних предшественников.</summary>
+        /// <param name="current">Актуальный набор задач с уже применёнными проектируемыми изменениями.</param>
+        /// <param name="root">Изменяемая задача.</param>
+        /// <param name="onlyStart">Потомки не затрагиваются при изменении только начала.</param>
+        private static void VerifyCanvasPilotDependencyChanges(ListTasks current, Task root, bool onlyStart)
+        {
+            var graph = TaskDependencyGraph.ForDateChange(current.Tasks, root.Number);
+            var holidays = BatchSettings.ReadHolidays(Dals.TakeMainPathFile(Constants.TASKS_BIN));
+            ValidateCanvasPilotRoot(graph, root, holidays);
+            if (!onlyStart && graph.Calculate(new[] { root.Number }, holidays).Count != 0)
+                throw new TaskConflictException("Изменились даты связанных задач. Обновите календарь.");
         }
 
         /// <summary>Подготавливает видимые полосы и приоритеты для обоих видов предпросмотра.</summary>
@@ -3726,6 +3798,7 @@ namespace time_schedule
             Task copy = new Task(source.Status, source.Name, source.PersonFamaly,
                 source.Number, source.TaskNumberAfter, source.DateStart, source.DateFinish,
                 source.CountDays, source.CountWorkingDays, source.Color, source.Priority);
+            copy.CopyMetadataFrom(source, true);
             copy.SetPlaceInSynhTask(source.PlaceInSynchTask);
             return copy;
         }
@@ -3742,6 +3815,7 @@ namespace time_schedule
             Task clone = new Task(source.Status, source.Name, personName, source.Number,
                 source.TaskNumberAfter, dateStart, dateFinish, calendarDays,
                 source.CountWorkingDays, source.Color, source.Priority);
+            clone.CopyMetadataFrom(source, true);
             clone.SetPlaceInSynhTask(source.PlaceInSynchTask);
             return clone;
         }
@@ -3843,7 +3917,8 @@ namespace time_schedule
             StopCanvasPilotDragForSave();
             long rootNumber = root.Task.Number;
             Result result = Program.SaveProgramData(
-                () => ApplyCanvasPilotMoveChanges(preview, rootNumber, expected), expected);
+                () => ApplyCanvasPilotMoveChanges(preview, rootNumber, expected), expected,
+                new DateJournalIntent { Source = DateJournalSource.Move, Roots = new[] { rootNumber } });
             Trace.WriteLine("TimeSchedule canvas-drag: phase=drop root=" + rootNumber +
                 " date=" + preview.StartDate.ToString("yyyy-MM-dd") +
                 " person=" + preview.PersonName + " chain=" + expected.Count +
@@ -3873,7 +3948,8 @@ namespace time_schedule
             long rootNumber = root.Task.Number;
             StopCanvasPilotDragForSave();
             Result result = Program.SaveProgramData(
-                () => ApplyCanvasPilotResizeChanges(preview, rootNumber, mode, expected), expected);
+                () => ApplyCanvasPilotResizeChanges(preview, rootNumber, mode, expected), expected,
+                new DateJournalIntent { Source = DateJournalSource.Resize, Roots = new[] { rootNumber } });
             Trace.WriteLine("TimeSchedule canvas-resize: phase=drop root=" + rootNumber +
                 " mode=" + mode + " start=" + preview.StartDate.ToString("yyyy-MM-dd") +
                 " finish=" + preview.FinishDate.ToString("yyyy-MM-dd") +
@@ -3947,19 +4023,20 @@ namespace time_schedule
                 Task projection;
                 if (!preview.ProjectedTasks.TryGetValue(item.Number, out projection))
                     throw new TaskConflictException("Не удалось проверить всю цепочку задач.");
-                item.ChangeDatesAndCountDays(projection.DateStart, item.CountWorkingDays);
+                if (item.DateStart != projection.DateStart || item.DateFinish != projection.DateFinish)
+                    item.ChangeDatesAndCountDays(projection.DateStart, item.CountWorkingDays);
                 if (item.DateFinish.Date != projection.DateFinish.Date)
                     throw new TaskConflictException("Изменился календарь нерабочих дней. " +
                         "Обновите календарь и повторите перенос.");
                 if (item.Number == rootNumber)
                 {
                     item.SetPersonFamaly(preview.PersonName);
-                    item.SetTaskNumberAfter(0);
                 }
             }
+            VerifyCanvasPilotDependencyChanges(current, currentRoot, false);
         }
 
-        /// <summary>Под блокировкой изменяет одну границу и даты связанных задач по старому правилу.</summary>
+        /// <summary>Под блокировкой изменяет границу и проверяет даты всех затронутых связей.</summary>
         /// <param name="preview">Новые интервалы и даты зависимостей.</param>
         /// <param name="rootNumber">Номер задачи с изменяемой границей.</param>
         /// <param name="mode">Захваченный край; при изменении начала потомки не сдвигаются.</param>
@@ -3990,12 +4067,14 @@ namespace time_schedule
                 }
                 else
                 {
-                    item.ChangeDatesAndCountDays(projected.DateStart, item.CountWorkingDays);
+                    if (item.DateStart != projected.DateStart || item.DateFinish != projected.DateFinish)
+                        item.ChangeDatesAndCountDays(projected.DateStart, item.CountWorkingDays);
                     if (item.DateFinish.Date != projected.DateFinish.Date)
                         throw new TaskConflictException("Изменился календарь нерабочих дней. " +
                             "Обновите календарь и повторите изменение.");
                 }
             }
+            VerifyCanvasPilotDependencyChanges(current, currentRoot, mode == CalendarGrabMode.ResizeStart);
         }
 
         /// <summary>Отменяет предпросмотр, восстанавливая обычный курсор и подсветку.</summary>
@@ -4051,7 +4130,8 @@ namespace time_schedule
 
         /// <summary>Создаёт самостоятельную копию задачи с новым номером под блокировкой Compact.</summary>
         /// <param name="selected">Исходная задача из актуального представления календаря.</param>
-        private void DuplicateCanvasPilotTask(TaskButton selected)
+        /// <param name="withHistory">Перенести предысторию через ссылку на исходную задачу и записать причину.</param>
+        private void DuplicateCanvasPilotTask(TaskButton selected, bool withHistory = false)
         {
             if (Program.UserType != UserType.Admin || selected == null)
                 return;
@@ -4071,6 +4151,7 @@ namespace time_schedule
             }
 
             long newNumber = 0;
+            var intent = new DateJournalIntent { Source = withHistory ? DateJournalSource.Duplicate : DateJournalSource.Automatic };
             Result result = Program.SaveProgramData(() =>
             {
                 ListTasks current = Program.ListTasksAllPersonToSave;
@@ -4084,6 +4165,7 @@ namespace time_schedule
                 Task duplicate = new Task(original.Status, original.Name, original.PersonFamaly,
                     newNumber, original.TaskNumberAfter, original.DateStart, original.DateFinish,
                     original.CountDays, original.CountWorkingDays, original.Color, original.Priority);
+                duplicate.CopyMetadataFrom(original, false);
                 duplicate.SetPlaceInSynhTask(original.PlaceInSynchTask);
                 foreach (Project project in original.PoolProjects.Projects)
                     duplicate.PoolProjects.Add(new Project(project.Name, project.Address));
@@ -4092,7 +4174,14 @@ namespace time_schedule
                 copyTree.SetName(originalTree.GetName());
                 copyTree.SetTreeViewProjects(originalTree.ListTreeNode);
                 current.AddTask(duplicate);
-            }, expected);
+                if (withHistory)
+                {
+                    duplicate.EnsurePersistentId();
+                    intent.DuplicateFrom = original.PersistentId;
+                    intent.DuplicateTo = duplicate.PersistentId;
+                    intent.Roots = new[] { duplicate.Number };
+                }
+            }, expected, intent);
             if (result == Result.Sucess)
                 ShowProgressbarAndMakeRefresh();
             else if (result != Result.Canceled)
@@ -4126,14 +4215,14 @@ namespace time_schedule
                 ? "Удалить задачу №" + number + "?"
                 : "Количество непосредственных потомков задачи №" + number + ": " + dependents + "." +
                   "\n\nДа — удалить задачу и разорвать связи с этими потомками." +
-                  "\nНет — отменить удаление.\nДаты потомков останутся прежними.";
+                  "\nНет — отменить удаление.\nДаты и остальные связи потомков сохранятся; жёсткая связь с появившимся зазором станет мягкой.";
             if (ThemedMessageBox.Show(this, message, "Удаление задачи", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
                 return;
 
             Result result = Program.SaveProgramData(() =>
                 TaskStore.DeleteWithDirectDependents(Program.ListTasksAllPersonToSave,
-                    new[] { number }, expected), expected);
+                    new[] { number }, expected, BatchSettings.ReadHolidays(Dals.TakeMainPathFile(Constants.TASKS_BIN))), expected);
             if (result == Result.Sucess)
                 ShowProgressbarAndMakeRefresh();
             else if (result != Result.Canceled)

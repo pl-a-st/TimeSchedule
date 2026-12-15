@@ -30,13 +30,17 @@ namespace time_schedule
             this.btnRefresh = new Button();
             this.btnNewFolder = new Button();
             this.lstPlaces = new ListBox();
-            this.lvFolders = new ListView();
+            this.folderHost = new Panel();
+            this.btnPathSegments = new Button();
+            this.btnCopyPath = new Button();
+            this.btnFavorite = new Button();
+            this.btnCurrentFolder = new Button();
+            this.chkHidden = new CheckBox();
             this.lblStatus = new Label();
             this.lblSelected = new Label();
             this.txtSelected = new TextBox();
             this.btnSelect = new Button();
             this.btnCancel = new Button();
-            this.colFolder = new ColumnHeader();
             this.lblName = new Label();
             this.txtName = new TextBox();
             this.SuspendLayout();
@@ -121,24 +125,36 @@ namespace time_schedule
             this.lstPlaces.Size = new Size(180, 302);
             this.lstPlaces.TabIndex = 9;
             this.lstPlaces.IntegralHeight = false;
+            this.lstPlaces.HorizontalScrollbar = true;
             this.lstPlaces.SelectedIndexChanged += new System.EventHandler(this.lstPlaces_SelectedIndexChanged);
-            // lvFolders
-            this.lvFolders.Name = "lvFolders";
-            this.lvFolders.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
-            this.lvFolders.Location = new Point(202, 95);
-            this.lvFolders.Size = new Size(578, 302);
-            this.lvFolders.TabIndex = 10;
-            this.lvFolders.Columns.AddRange(new ColumnHeader[] { this.colFolder });
-            this.lvFolders.View = View.Details;
-            this.lvFolders.FullRowSelect = true;
-            this.lvFolders.HideSelection = false;
-            this.lvFolders.MultiSelect = false;
-            this.lvFolders.HeaderStyle = ColumnHeaderStyle.Nonclickable;
-            this.lvFolders.UseCompatibleStateImageBehavior = false;
-            this.lvFolders.SelectedIndexChanged += new System.EventHandler(this.lvFolders_SelectedIndexChanged);
-            this.lvFolders.DoubleClick += new System.EventHandler(this.lvFolders_DoubleClick);
-            this.lvFolders.KeyDown += new KeyEventHandler(this.lvFolders_KeyDown);
-            this.lvFolders.SizeChanged += new System.EventHandler(this.lvFolders_SizeChanged);
+            // folderHost
+            this.folderHost.Name = "folderHost";
+            this.folderHost.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Bottom;
+            this.folderHost.Location = new Point(202, 95);
+            this.folderHost.Size = new Size(578, 302);
+            this.folderHost.TabIndex = 10;
+            // Команды работы с каталогом
+            this.btnPathSegments.Location = new Point(165, 3);
+            this.btnPathSegments.Size = new Size(132, 25);
+            this.btnPathSegments.Text = "Сегменты пути ▾";
+            this.btnPathSegments.Click += new System.EventHandler(this.btnPathSegments_Click);
+            this.btnCopyPath.Location = new Point(303, 3);
+            this.btnCopyPath.Size = new Size(132, 25);
+            this.btnCopyPath.Text = "Копировать путь";
+            this.btnCopyPath.Click += new System.EventHandler(this.btnCopyPath_Click);
+            this.btnFavorite.Location = new Point(441, 3);
+            this.btnFavorite.Size = new Size(132, 25);
+            this.btnFavorite.Text = "★ В избранное";
+            this.btnFavorite.Click += new System.EventHandler(this.btnFavorite_Click);
+            this.chkHidden.Location = new Point(416, 65);
+            this.chkHidden.Size = new Size(170, 26);
+            this.chkHidden.Text = "Показать скрытые";
+            this.chkHidden.CheckedChanged += new System.EventHandler(this.chkHidden_CheckedChanged);
+            this.btnCurrentFolder.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+            this.btnCurrentFolder.Location = new Point(12, 400);
+            this.btnCurrentFolder.Size = new Size(180, 24);
+            this.btnCurrentFolder.Text = "Текущая папка";
+            this.btnCurrentFolder.Click += new System.EventHandler(this.btnCurrentFolder_Click);
             // lblStatus
             this.lblStatus.Name = "lblStatus";
             this.lblStatus.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
@@ -191,9 +207,6 @@ namespace time_schedule
             this.btnCancel.Text = "Отмена";
             this.btnCancel.UseVisualStyleBackColor = true;
             this.btnCancel.DialogResult = DialogResult.Cancel;
-            // colFolder
-            this.colFolder.Text = "Имя папки";
-            this.colFolder.Width = 552;
             // fmFolderChoice
             this.AutoScaleDimensions = new SizeF(6F, 13F);
             this.AutoScaleMode = AutoScaleMode.Font;
@@ -208,7 +221,12 @@ namespace time_schedule
             this.Controls.Add(this.btnRefresh);
             this.Controls.Add(this.btnNewFolder);
             this.Controls.Add(this.lstPlaces);
-            this.Controls.Add(this.lvFolders);
+            this.Controls.Add(this.folderHost);
+            this.Controls.Add(this.btnPathSegments);
+            this.Controls.Add(this.btnCopyPath);
+            this.Controls.Add(this.btnFavorite);
+            this.Controls.Add(this.chkHidden);
+            this.Controls.Add(this.btnCurrentFolder);
             this.Controls.Add(this.lblStatus);
             this.Controls.Add(this.lblName);
             this.Controls.Add(this.txtName);
@@ -250,7 +268,11 @@ namespace time_schedule
         /// <summary>Список быстрых расположений и дисков.</summary>
         private ListBox lstPlaces;
         /// <summary>Список подкаталогов открытой папки.</summary>
-        private ListView lvFolders;
+        private Panel folderHost;
+        /// <summary>Команды перехода по сегментам адреса и работы с выбранным путём.</summary>
+        private Button btnPathSegments, btnCopyPath, btnFavorite, btnCurrentFolder;
+        /// <summary>Отметка видимости скрытых объектов.</summary>
+        private CheckBox chkHidden;
         /// <summary>Сообщение о состоянии файловой операции.</summary>
         private Label lblStatus;
         /// <summary>Подпись подтверждаемого пути.</summary>
@@ -261,8 +283,6 @@ namespace time_schedule
         private Button btnSelect;
         /// <summary>Отмена без изменения выбранного проекта.</summary>
         private Button btnCancel;
-        /// <summary>Столбец имён подкаталогов.</summary>
-        private ColumnHeader colFolder;
         /// <summary>Подпись имени новой записи в режиме сохранения.</summary>
         private Label lblName;
         /// <summary>Имя новой записи при выборе её папки.</summary>

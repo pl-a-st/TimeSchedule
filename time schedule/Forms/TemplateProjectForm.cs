@@ -178,29 +178,43 @@ namespace time_schedule
             var criterion = new TaskProjectPaths.FilterCriterion(path, false, false);
             var matched = snapshot.Where(t => criterion.Matches(TaskProjectPaths.Format(t.GetTreeProjects()))).ToList();
             if (matched.Count == 0) { ThemedMessageBox.Show(this, "В выбранных проектах нет задач."); return; }
-            var tasks = SelectSourceTasks(matched, path);
+            var tasks = SelectSourceTasks(matched, path, snapshot);
             if (tasks == null || tasks.Count == 0) return;
             var draft = new ProjectTemplate { Name = string.Concat(TaskProjectPaths.Parse(path).First().Last().Select(c => ProjectTemplateStore.InvalidNameChar(c) ? '_' : c)) };
             var ids = tasks.Select((t, i) => new { t.Number, Id = (long)i + 1 }).ToDictionary(t => t.Number, t => t.Id);
             DateTime last = tasks.Max(t => t.DateFinish);
+            bool comments = ThemedMessageBox.Show(this, "Включить комментарии исходных задач в переносимый шаблон?",
+                "Создание шаблона", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
             foreach (var t in tasks)
             {
                 var row = new TemplateTask { Id = ids[t.Number], Name = t.Name, Person = t.PersonFamaly, Days = t.CountWorkingDays, Priority = t.Priority, Argb = t.Color.ToArgb() };
-                if (ids.TryGetValue(t.TaskNumberAfter, out long parent)) row.Previous.Add(parent);
-                if (row.Previous.Count == 0 && !tasks.Any(x => x.TaskNumberAfter == t.Number))
+                row.Tags = t.Tags.ToArray();
+                row.Comment = comments ? t.Comment : null;
+                row.Previous.AddRange(t.Predecessors.Where(ids.ContainsKey).Select(n => ids[n]));
+                row.Mode = row.Previous.Count == 0 ? TaskDependencyMode.Unspecified : t.DependencyMode;
+                if (row.Mode == TaskDependencyMode.Soft)
+                {
+                    DateTime earliest = TaskMetadata.FirstWorkingAfter(tasks.Where(p => t.Predecessors.Contains(p.Number)).Max(p => p.DateFinish), settings.Holidays);
+                    row.Offset = t.DateStart < earliest ? 0 : BatchTaskCreation.CountWorkingDays(earliest, t.DateStart, settings.Holidays) - 1;
+                    row.Placement = TemplatePlacement.Automatic;
+                }
+                if (row.Previous.Count == 0 && !tasks.Any(x => x.Predecessors.Contains(t.Number)))
                 {
                     row.Offset = Math.Max(0, BatchTaskCreation.CountWorkingDays(t.DateFinish, last, settings.Holidays) - 1);
                     row.Placement = row.Offset > 0 ? TemplatePlacement.BeforeFinish : TemplatePlacement.Automatic;
                 }
                 draft.Tasks.Add(row);
             }
-            ThemedMessageBox.Show(this, "Внешние связи, дополнительные исторические предшественники и свободные паузы не переносятся.");
+            ThemedMessageBox.Show(this, "Внешние связи не переносятся. Сохранены внутренние предшественники, режимы и теги.");
             OpenEditor(draft, null, last);
         }
         /// <summary>Позволяет исключать найденные задачи и явно управлять учетом дочерних ветвей.</summary>
-        private List<Task> SelectSourceTasks(List<Task> matched, string path)
+        /// <param name="matched">Задачи выбранной ветви.</param>
+        /// <param name="path">Путь ветви проекта.</param>
+        /// <param name="allTasks">Полный снимок для фильтра по предшественникам.</param>
+        private List<Task> SelectSourceTasks(List<Task> matched, string path, IEnumerable<Task> allTasks)
         {
-            using (var dialog = new TemplateSourceForm(matched, path, settings.Tree))
+            using (var dialog = new TemplateSourceForm(matched, path, settings.Tree, allTasks))
                 return dialog.ShowDialog(this) == DialogResult.OK ? dialog.SelectedTasks : null;
         }
 

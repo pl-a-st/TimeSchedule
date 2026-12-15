@@ -56,6 +56,13 @@ namespace time_schedule
             Assert(byId[5].Start == new DateTime(2026, 12, 3), "Второй проход");
             Assert(byId[6].Finish == new DateTime(2026, 12, 9), "От окончания");
             Assert(TemplateSchedule.Previous(byId[4], plan) == 2, "Выбор наиболее позднего предшественника");
+            var transfer = byId[4].Task;
+            transfer.Tags = new[] { "Основной", "Второй; составной" };
+            transfer.Comment = "Первая строка\r\nВторая";
+            transfer.Mode = TaskDependencyMode.Hard;
+            var spec = TemplateSchedule.Specs(plan, settings).Single(r => r.Id == 4);
+            Assert(spec.Parents.SequenceEqual(transfer.Previous) && spec.Tags.SequenceEqual(transfer.Tags) &&
+                spec.Comment == transfer.Comment && spec.Mode == TaskDependencyMode.Hard, "Полный граф и метаданные пакета");
             var reversed = model.Copy(); reversed.Tasks.Reverse();
             Assert(TemplateSchedule.Calculate(reversed, end, settings).All(r => r.Start == byId[r.Task.Id].Start && r.Finish == byId[r.Task.Id].Finish), "Независимость от порядка");
             var cyclic = model.Copy(); cyclic.Tasks[0].Previous.Add(4);
@@ -76,6 +83,7 @@ namespace time_schedule
             TestAnchoredChain();
             TestBothDirections();
             TestDateEdits();
+            TestSoftOffsets();
             TestCalendarResize();
             TestProjectOffsets();
             TestProjectComparison();
@@ -88,6 +96,33 @@ namespace time_schedule
             TestCalendarLinks();
             TestStore(root, model);
         }
+        /// <summary>Проверяет резерв мягкой связи с двумя предшественниками, смену направления и применение к другой дате.</summary>
+        private static void TestSoftOffsets()
+        {
+            var settings = new BatchSettings { Holidays = new HashSet<DateTime>(), Tree = new TreeProjects() };
+            var model = new ProjectTemplate { Name = "Мягкая связь", Direction = TemplateDirection.FromStart, Tasks = new List<TemplateTask> {
+                Row(1, "Первая", 2), Row(2, "Вторая", 3), Row(3, "После обеих", 2, 1, 2) } };
+            var child = model.Tasks[2]; child.Mode = TaskDependencyMode.Soft;
+            DateTime start = new DateTime(2027, 1, 25);
+            var plan = TemplateSchedule.Calculate(model, start, settings, model.Direction);
+            var moved = plan.Single(r => r.Task.Id == 3).Copy();
+            moved.Start = TemplateSchedule.Shift(moved.Start, 2, settings);
+            moved.Finish = TemplateSchedule.Shift(moved.Finish, 2, settings);
+            var result = TemplateSchedule.ResolveDateEdits(model, new[] { moved }, start, model.Direction, settings);
+            Assert(child.HasSoftOffset && child.Offset == 2 && result.Single(r => r.Task.Id == 3).Start == moved.Start,
+                "Мягкая связь: перенос графиком не меняет правило");
+            var translated = TemplateSchedule.Calculate(model, start.AddDays(7), settings, model.Direction).Single(r => r.Task.Id == 3);
+            Assert(translated.Start == moved.Start.AddDays(7), "Мягкая связь: применение шаблона на другой неделе");
+            var reverse = TemplateSchedule.Calculate(model, moved.Finish, settings, TemplateDirection.FromFinish);
+            var earliest = TaskMetadata.FirstWorkingAfter(reverse.Where(r => r.Task.Id != 3).Max(r => r.Finish), settings.Holidays);
+            Assert(reverse.Single(r => r.Task.Id == 3).Start == TemplateSchedule.Shift(earliest, 2, settings),
+                "Мягкая связь: обратный расчёт учитывает резерв");
+            child.Mode = TaskDependencyMode.Hard; child.Offset = 0;
+            var hard = TemplateSchedule.Calculate(model, start, settings, model.Direction);
+            Assert(hard[2].Start == TaskMetadata.FirstWorkingAfter(hard.Take(2).Max(r => r.Finish), settings.Holidays),
+                "Жёсткая связь: резерв снят");
+        }
+
         /// <summary>Проверяет фиксированное окончание связанной задачи и ограничения последователей.</summary>
         private static void TestAnchoredChain()
         {

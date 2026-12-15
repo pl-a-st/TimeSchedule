@@ -17,89 +17,125 @@ namespace time_schedule
     public class Dals
     {
         public static string ProjectFolderPath { get; private set; }
-        /// <summary>Конфигурация выбора проекта рядом с EXE независимо от рабочего каталога ярлыка.</summary>
-        internal static string ProjectSelectionFile => Path.Combine(
-            AppDomain.CurrentDomain.BaseDirectory, Constants.PROJECT_FILE_NAME);
+        /// <summary>Личный выбор проекта для данной установки Windows-пользователя.</summary>
+        internal static string ProjectSelectionFile => PersonalPreferenceFiles.ProjectSelectionPath(AppDomain.CurrentDomain.BaseDirectory);
+        /// <summary>Прежний общий файл читается только как исходный выбор при отсутствии личного.</summary>
+        internal static string LegacyProjectSelectionFile => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, Constants.PROJECT_FILE_NAME);
+        /// <summary>Первоначальный выбор требует публикации только после успешной загрузки календаря.</summary>
+        internal static bool ProjectSelectionNeedsRemember { get; private set; }
         /// <summary>Исходное имя выбранного каталога для совместимости имён локальных настроек.</summary>
         public static string ProjectSelectionPath { get; private set; }
+
         /// <summary>Нормализует относительные пути конфигурации относительно действительной установки.</summary>
         public static void SetProjectFolderPath(string projectFolder)
         {
-            ProjectSelectionPath = string.IsNullOrWhiteSpace(projectFolder) ? "Проект" : projectFolder;
-            ProjectFolderPath = ResolveProjectFolder(ProjectSelectionPath);
+            string selection = string.IsNullOrWhiteSpace(projectFolder) ? "Проект" : projectFolder;
+            string resolved = ResolveProjectFolder(selection);
+            ProjectSelectionPath = selection;
+            ProjectFolderPath = resolved;
         }
 
         /// <summary>Разрешает прежний относительный путь проекта относительно расположения EXE.</summary>
-        private static string ResolveProjectFolder(string folder)
+        internal static string ResolveProjectFolder(string folder, string installation = null)
         {
             if (string.IsNullOrWhiteSpace(folder)) folder = "Проект";
             return Path.GetFullPath(Path.IsPathRooted(folder) ? folder :
-                Path.Combine(AppDomain.CurrentDomain.BaseDirectory, folder));
+                Path.Combine(installation ?? AppDomain.CurrentDomain.BaseDirectory, folder));
         }
 
-        /// <summary>Читает только выбор проекта перед созданием Form1; отсутствующая настройка означает прежний проект по умолчанию.</summary>
-        public static void WriteProjectFolder(Statuses.WorkWithProject statusWorkWithProject)
+        /// <summary>Восстанавливает личный выбор; впервые использует прежний PROJECT.txt, не изменяя его.</summary>
+        /// <returns>False при отмене выбора вместо недоступной ранее выбранной папки.</returns>
+        internal static bool LoadProjectFolder()
+        {
+            string[] personal = PersonalPreferenceFiles.Read(ProjectSelectionFile);
+            string[] legacy = personal == null ? PersonalPreferenceFiles.Read(LegacyProjectSelectionFile) : null;
+            string folder = (personal ?? legacy)?.FirstOrDefault();
+            if (personal == null && string.IsNullOrWhiteSpace(folder))
+            {
+                folder = "Проект";
+                string initial = ResolveProjectFolder(folder);
+                Maintenance.CheckAdmission(null);
+                Directory.CreateDirectory(initial);
+            }
+            else if (!ExistingProjectFolder(folder))
+            {
+                if (ThemedMessageBox.Show("Ранее выбранная папка проекта недоступна:\n" + folder +
+                    "\n\nВыбрать другой каталог? Исходный выбор будет сохранён при отмене.",
+                    "Выбор проекта", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return false;
+                folder = ChooseDirectory("Выберите папку проекта", null);
+                if (folder == null) return false;
+            }
+            SetProjectFolderPath(folder);
+            ProjectSelectionNeedsRemember = personal == null || !string.Equals(personal.FirstOrDefault(), folder, StringComparison.Ordinal);
+            return true;
+        }
+
+        /// <summary>Проверяет существование сохранённого пути, не создавая пропавший каталог вместо рабочего проекта.</summary>
+        private static bool ExistingProjectFolder(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder)) return false;
+            try { return Directory.Exists(ResolveProjectFolder(folder)); }
+            catch (Exception ex) when (PersonalPreferenceFiles.IsError(ex))
+            { Trace.WriteLine("TimeSchedule saved project unavailable: " + ex); return false; }
+        }
+
+        /// <summary>Выбирает каталог для переключения; отмена не меняет ни активный проект, ни сохранённый путь.</summary>
+        /// <param name="operation">Именованный проект, непосредственный выбор каталога или создание.</param>
+        /// <returns>Выбранная строка пути или null при отмене.</returns>
+        internal static string ChooseProjectFolder(Statuses.WorkWithProject operation)
         {
             string folder;
-            try
+            if (operation == Statuses.WorkWithProject.LoadProject)
             {
-                using (var reader = new StreamReader(ProjectSelectionFile))
-                    folder = reader.ReadLine();
+                using (var dialog = new fmMainPathChoise())
+                {
+                    dialog.ShowDialog(Form.ActiveForm);
+                    if (dialog.ChoiceIsMade != ChoiceIsMade.yes) return null;
+                    folder = dialog.SetTBxAddress().Text;
+                }
             }
-            catch (FileNotFoundException) { folder = null; }
-            if (string.IsNullOrWhiteSpace(folder))
+            else
             {
-                folder = ResolveProjectFolder("Проект");
-                // Если папка уже есть, проверка её метки выполняется до изменения выбора.
-                if (Directory.Exists(folder)) Maintenance.CheckSelection(folder);
-                WritePaht("Проект");
+                bool create = operation == Statuses.WorkWithProject.NewProject;
+                folder = ChooseDirectory(create ? "Выберите папку для создания проекта" : "Выберите папку проекта", ProjectFolderPath);
+                if (folder == null) return null;
+                if (create)
+                {
+                    folder = Path.Combine(folder, "Проект");
+                    Maintenance.CheckAdmission(null);
+                    Directory.CreateDirectory(folder);
+                }
             }
-            else SetProjectFolderPath(folder);
+            if (!ExistingProjectFolder(folder))
+                throw new DirectoryNotFoundException("Папка выбранного проекта не найдена или недоступна: " + folder);
+            string resolved = ResolveProjectFolder(folder);
+            Maintenance.CheckSelection(resolved);
+            if (operation != Statuses.WorkWithProject.NewProject && !TaskStore.HasTaskData(Path.Combine(resolved, Constants.TASKS_BIN)) &&
+                !FolderChoicePreferences.SamePath(resolved, ProjectFolderPath) &&
+                ThemedMessageBox.Show("В выбранной папке не обнаружено данных задач. Открыть её как пустой проект?",
+                    "Выбор проекта", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes)
+                return null;
+            return folder;
         }
 
-        /// <summary>Сохраняет выбор каталога только после подтверждения и проверки существующего проекта.</summary>
-        public static void WriteMainPathFolder(string targetFolderName, Statuses.WorkWithProject workWithProject)
+        /// <summary>Использует общий файловый диалог вместо системного проводника и сохраняет владельца модальности.</summary>
+        private static string ChooseDirectory(string title, string initial)
         {
-            try
+            using (var dialog = new fmFolderChoice { Text = title, InitialDirectory = initial })
             {
-                if (workWithProject == Statuses.WorkWithProject.NewProject)
-                {
-                    ChooseFolderWritePath(targetFolderName);
-                    return;
-                }
-
-                if (workWithProject == Statuses.WorkWithProject.LoadProject)
-                {
-
-                    fmMainPathChoise fmProjectChoise = new fmMainPathChoise();
-                    fmProjectChoise.ShowDialog();
-                    if (fmProjectChoise.SetTBxAddress().Text == "" ||
-                        fmProjectChoise.SetTBxAddress().Text == null ||
-                        fmProjectChoise.ChoiceIsMade == ChoiceIsMade.no)
-                    {
-                        return;
-                    }
-                    string folderPath = fmProjectChoise.SetTBxAddress().Text;
-                    if (!Directory.Exists(folderPath))
-                    {
-                        ThemedMessageBox.Show("Папка выбранного проекта не найдена:\n" + folderPath,
-                            "Ошибка выбора проекта", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                        return;
-                    }
-                    WritePaht(folderPath);
-                    return;
-                }
-                WritePaht("Проект");
+                Form owner = Form.ActiveForm;
+                var result = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
+                return result == DialogResult.OK ? dialog.SelectedPath : null;
             }
-            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
-                ex is ArgumentException || ex is InvalidOperationException)
-            {
-                Trace.WriteLine("TimeSchedule project selection write failed: " + ex);
-                ThemedMessageBox.Show("Не удалось изменить выбранный проект. " + ex.Message,
-                    "Ошибка выбора проекта", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-
         }
+
+        /// <summary>Запоминает действующий выбор после успешного открытия; общий PROJECT.txt не изменяется.</summary>
+        internal static void RememberProjectSelection()
+        {
+            PersonalPreferenceFiles.Write(ProjectSelectionFile, new[] { ProjectSelectionPath });
+            ProjectSelectionNeedsRemember = false;
+        }
+
         public static void WriteStringToFile(string fileName, string stringForWrite)
         {
             try
@@ -185,20 +221,11 @@ namespace time_schedule
             fileName = TakeUserPath(fileName);
             binWriteObjectToFile(serObject, fileName);
         }
+        /// <summary>Формирует адрес файла активного проекта без создания отсутствующей рабочей директории.</summary>
         public static string TakeMainPathFile(string fileName)
         {
-            if (ProjectFolderPath == null || ProjectFolderPath == string.Empty)
-                ProjectFolderPath = "Проект";
-            else
-            {
-                fileName = ProjectFolderPath + "\\" + fileName;
-            }
-            if (!Directory.Exists(ProjectFolderPath))
-            {
-                if (ProjectFolderPath != null && ProjectFolderPath != string.Empty)
-                    Directory.CreateDirectory(ProjectFolderPath);
-            }
-            return fileName;
+            if (string.IsNullOrEmpty(ProjectFolderPath)) SetProjectFolderPath("Проект");
+            return Path.Combine(ProjectFolderPath, fileName);
         }
         public static string TakeBackUpPathFile(string fileNameToBuckUp)
         {
@@ -397,32 +424,6 @@ namespace time_schedule
         /// <summary>Публикует ранее проверенный план сопоставления в штатную книгу XLSM.</summary>
         internal static void ExelWriteListTasks(string pathFileToSave, ListTasks listTasks, bool overwrite, ExcelExportPlan plan) =>
             ExcelTaskExport.Write(pathFileToSave, Path.Combine(ProjectFolderPath, "шаблон.xlsm"), listTasks, overwrite, plan);
-
-        /// <summary>Создаёт прежнюю подпапку проекта только после подтверждения родительского каталога.</summary>
-        /// <param name="targetFolderName">Имя подпапки проекта.</param>
-        private static void ChooseFolderWritePath(string targetFolderName)
-        {
-            using (var dialog = new fmFolderChoice())
-            {
-                dialog.Text = "Выберите папку для создания проекта";
-                Form owner = Form.ActiveForm;
-                DialogResult result = owner == null ? dialog.ShowDialog() : dialog.ShowDialog(owner);
-                if (result == DialogResult.OK)
-                    WritePaht(Path.Combine(dialog.SelectedPath, targetFolderName));
-            }
-        }
-
-        private static void WritePaht(string folderName)
-        {
-            Maintenance.CheckAdmission(null);
-            string resolved = ResolveProjectFolder(folderName);
-            if (!Directory.Exists(resolved))
-                Directory.CreateDirectory(resolved);
-            Maintenance.CheckSelection(resolved);
-            using (var streamWriter = new StreamWriter(ProjectSelectionFile, false))
-                streamWriter.WriteLine(folderName);
-            SetProjectFolderPath(folderName);
-        }
 
         /// <summary>Обновляет список из целого снимка; прежний список сохраняется при ошибке чтения.</summary>
         public static void ReloadListTaskToSave()

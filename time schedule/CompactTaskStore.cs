@@ -79,8 +79,17 @@ namespace time_schedule
         /// <summary>Ограничение числа одновременных операций записи независимых файлов сегментов.</summary>
         private const int MaxParallelWrites = 4;
 
-        /// <summary>Формат манифеста: 1-я версия.</summary>
-        private const int HeadVersion = 1;
+        /// <summary>Формат манифеста с расширенными записями задач.</summary>
+        private const int HeadVersion = 4;
+
+        /// <summary>Прежний манифест с независимым справочником тегов, без журнала дат.</summary>
+        private const int CatalogHeadVersion = 3;
+
+        /// <summary>Версия расширенных записей задач до появления отдельного справочника тегов.</summary>
+        private const int MetadataHeadVersion = 2;
+
+        /// <summary>Прежний манифест без расширенного формата задач.</summary>
+        private const int LegacyHeadVersion = 1;
 
         /// <summary>Сигнатура манифеста.</summary>
         private const int HeadMagic = 0x31534854; // THS1
@@ -94,6 +103,9 @@ namespace time_schedule
         /// <summary>Текущий контрольный снимок хранилища.</summary>
         private sealed class Head
         {
+            /// <summary>Версия прочитанного манифеста.</summary>
+            internal int FormatVersion = HeadVersion;
+
             /// <summary>Номер опубликованной ревизии.</summary>
             internal long Generation;
 
@@ -105,6 +117,10 @@ namespace time_schedule
 
             /// <summary>Непустые опубликованные сегменты по номеру диапазона.</summary>
             internal SortedDictionary<long, string> Segments = new SortedDictionary<long, string>();
+            /// <summary>Независимый справочник, атомарно опубликованный вместе с HEAD.</summary>
+            internal string[] Tags = Array.Empty<string>();
+            /// <summary>Контрольная сумма последнего опубликованного блока истории; пусто у старых проектов.</summary>
+            internal string JournalHash = "";
         }
 
         /// <summary>Имя изолированного каталога компактного хранилища рядом с исходным Tasks.bin.</summary>
@@ -178,8 +194,13 @@ namespace time_schedule
         internal static string CreateBackupLocked(string legacyFile)
         {
             InitializeLocked(legacyFile);
+            return CreateBackupFromHeadLocked(legacyFile, ReadHead(StoreDirectory(legacyFile)));
+        }
+
+        /// <summary>Сохраняет уже прочитанный манифест, в том числе перед обновлением его формата.</summary>
+        private static string CreateBackupFromHeadLocked(string legacyFile, Head current)
+        {
             string root = StoreDirectory(legacyFile);
-            Head current = ReadHead(root);
             if (current.Generation <= 0 || current.Generation == long.MaxValue)
                 throw new InvalidDataException("Некорректная ревизия HEAD для резервного копирования");
             string backups = BackupDirectory(legacyFile);
@@ -211,8 +232,10 @@ namespace time_schedule
                         throw new InvalidDataException("Резервный сегмент не прошёл проверку SHA-256: " +
                             Path.GetFileName(destination));
                 }
+                TaskDateJournalStore.VerifyBackupRoot(legacyFile, current.JournalHash);
                 Head copied = ReadHead(pending);
-                if (copied.Generation != current.Generation || copied.Segments.Count != current.Segments.Count)
+                if (copied.FormatVersion != current.FormatVersion || copied.Generation != current.Generation ||
+                    copied.Segments.Count != current.Segments.Count || !copied.Tags.SequenceEqual(current.Tags) || copied.JournalHash != current.JournalHash)
                     throw new InvalidDataException("Резервный манифест не соответствует исходному");
                 Directory.Move(pending, final);
             }
@@ -272,33 +295,46 @@ namespace time_schedule
 
             string root = StoreDirectory(legacyFile);
             Head current = null;
+            string[] currentCatalog = Array.Empty<string>();
             bool damaged = false;
             try
             {
                 current = ReadHead(root);
-                ReadSegments(root, current);
+                currentCatalog = ReadSegments(root, current).TagCatalog.ToArray();
             }
             catch (Exception ex) when (IsDamagedRecoveryCandidate(ex))
             {
                 damaged = true;
             }
             if (!damaged)
-                CreateBackupLocked(legacyFile);
+                CreateBackupFromHeadLocked(legacyFile, current);
 
             if (current != null && current.Generation == long.MaxValue)
                 throw new InvalidDataException("Невозможно создать новую ревизию HEAD");
             Directory.CreateDirectory(Path.Combine(root, "segments"));
-            foreach (var segment in archived.Segments)
-                RestoreArchivedSegment(archive, root, segment.Key, segment.Value, archived.RangeSize);
             var published = new Head {
                 Generation = checked(Math.Max(current == null ? 0 : current.Generation,
                     archived.Generation) + 1),
                 RangeSize = archived.RangeSize,
                 LegacyHash = archived.LegacyHash
             };
-            foreach (var segment in archived.Segments)
-                published.Segments.Add(segment.Key, segment.Value);
-            ReadSegments(root, published);
+            if (archived.FormatVersion == LegacyHeadVersion)
+            {
+                PrepareMetadata(backup, legacyFile);
+                WriteChangedSegments(root, backup, published);
+            }
+            else
+            {
+                foreach (var segment in archived.Segments)
+                {
+                    RestoreArchivedSegment(archive, root, segment.Key, segment.Value, archived.RangeSize);
+                    published.Segments.Add(segment.Key, segment.Value);
+                }
+            }
+            backup.MergeTagCatalog(currentCatalog.Concat(current == null ? Array.Empty<string>() : current.Tags).Concat(archived.Tags));
+            published.Tags = backup.TagCatalog.ToArray();
+            published.JournalHash = RestoreJournal(legacyFile, current, archived);
+            VerifyEquivalent(backup, ReadSegments(root, published));
             WriteHead(root, published, damaged);
             TaskStore.ReportCompactTiming("snapshot-restore generation=" + published.Generation +
                 " tasks=" + backup.Tasks.Count + " segments=" + published.Segments.Count);
@@ -420,8 +456,18 @@ namespace time_schedule
                 RangeSize = candidate.RangeSize,
                 LegacyHash = candidate.LegacyHash
             };
-            foreach (var entry in candidate.Segments)
-                published.Segments.Add(entry.Key, entry.Value);
+            if (candidate.FormatVersion == LegacyHeadVersion)
+            {
+                PrepareMetadata(tasks, legacyFile);
+                WriteChangedSegments(root, tasks, published);
+                VerifyEquivalent(tasks, ReadSegments(root, published));
+            }
+            else
+                foreach (var entry in candidate.Segments)
+                    published.Segments.Add(entry.Key, entry.Value);
+            tasks.MergeTagCatalog(candidate.Tags);
+            published.Tags = tasks.TagCatalog.ToArray();
+            published.JournalHash = RestoreJournal(legacyFile, null, candidate);
             WriteHead(root, published, true);
             TaskStore.ReportCompactTiming("head-recovery generation=" + published.Generation +
                 " tasks=" + tasks.Tasks.Count + " segments=" + published.Segments.Count);
@@ -462,6 +508,7 @@ namespace time_schedule
             if (Exists(legacyFile))
             {
                 MigrateSegmentNamesLocked(legacyFile);
+                UpgradeLegacyHeadLocked(legacyFile);
                 return;
             }
             string root = StoreDirectory(legacyFile);
@@ -474,6 +521,8 @@ namespace time_schedule
                     "проверьте целостность хранилища и восстановите манифест из резервной копии.");
             Maintenance.CheckAdmission(Path.GetDirectoryName(Path.GetFullPath(legacyFile)));
             string baseline = LegacyRevision(legacyFile);
+            string textFile = Path.Combine(Path.GetDirectoryName(legacyFile), Constants.TASKS);
+            string textBaseline = baseline == "absent" ? TaskStore.StrictRevision(textFile) : null;
             ListTasks old;
             if (File.Exists(legacyFile))
             {
@@ -484,18 +533,94 @@ namespace time_schedule
             {
                 // Новый проект: допускается создание компактной базы без пустого Tasks.bin.
                 old = new ListTasks();
-                string textFile = Path.Combine(Path.GetDirectoryName(legacyFile), Constants.TASKS);
-                if (File.Exists(textFile))
+                if (textBaseline != "absent")
                     old.SetTasksFromList(File.ReadAllLines(textFile).Where(x => !string.IsNullOrWhiteSpace(x)).ToList());
             }
-            var head = new Head { Generation = 1, LegacyHash = baseline, RangeSize = SegmentSize };
+            PrepareMetadata(old, legacyFile);
+            old.MergeTagCatalog(null);
+            var head = new Head { Generation = 1, LegacyHash = baseline, RangeSize = SegmentSize, Tags = old.TagCatalog.ToArray() };
             WriteChangedSegments(root, old, head);
             // Публикация возможна только после проверки обратного преобразования.
             ListTasks converted = ReadSegments(root, head);
             VerifyEquivalent(old, converted);
-            if (LegacyRevision(legacyFile) != baseline)
-                throw new IOException("Исходный Tasks.bin изменён во время преобразования");
+            if (LegacyRevision(legacyFile) != baseline ||
+                textBaseline != null && TaskStore.StrictRevision(textFile) != textBaseline)
+                throw new IOException("Исходные задачи изменены во время преобразования");
             WriteHead(root, head);
+            ReportMetadataMigration(old, head, baseline != "absent" ? "bin" :
+                textBaseline != "absent" ? "txt" : "new");
+        }
+
+        /// <summary>В одной ревизии обновляет прежние сегменты, сохраняя исходные даты и резервную копию.</summary>
+        private static void UpgradeLegacyHeadLocked(string legacyFile)
+        {
+            string root = StoreDirectory(legacyFile);
+            Head previous = ReadHead(root);
+            if (previous.FormatVersion == HeadVersion) return;
+            Maintenance.CheckAdmission(Path.GetDirectoryName(Path.GetFullPath(legacyFile)));
+            if (previous.FormatVersion == MetadataHeadVersion || previous.FormatVersion == CatalogHeadVersion)
+            {
+                ListTasks existing = ReadSegments(root, previous);
+                var withCatalog = new Head { Generation = checked(previous.Generation + 1),
+                    LegacyHash = previous.LegacyHash, RangeSize = previous.RangeSize,
+                    Tags = existing.TagCatalog.ToArray(), Segments = previous.Segments };
+                CreateBackupFromHeadLocked(legacyFile, previous);
+                WriteHead(root, withCatalog);
+                ReportMetadataMigration(existing, withCatalog, "compact-v" + previous.FormatVersion);
+                return;
+            }
+            ListTasks original = ReadSegments(root, previous);
+            PrepareMetadata(original, legacyFile);
+            var upgraded = new Head { Generation = checked(previous.Generation + 1),
+                RangeSize = previous.RangeSize, LegacyHash = previous.LegacyHash };
+            CreateBackupFromHeadLocked(legacyFile, previous);
+            original.MergeTagCatalog(previous.Tags);
+            upgraded.Tags = original.TagCatalog.ToArray();
+            WriteChangedSegments(root, original, upgraded);
+            VerifyEquivalent(original, ReadSegments(root, upgraded));
+            WriteHead(root, upgraded);
+            ReportMetadataMigration(original, upgraded, "compact-v1");
+        }
+
+        /// <summary>Сообщает итог штатной миграции после публикации, без журналирования пользовательских текстов.</summary>
+        /// <param name="tasks">Проверенный снимок задач.</param>
+        /// <param name="head">Опубликованный манифест.</param>
+        /// <param name="source">Диагностическое обозначение исходного формата.</param>
+        private static void ReportMetadataMigration(ListTasks tasks, Head head, string source)
+        {
+            if (TaskStore.TimingSink == null) return;
+            TaskStore.ReportCompactTiming("TS11 migration-published source=" + source + " version=" + head.FormatVersion +
+                " generation=" + head.Generation + " tasks=" + tasks.Tasks.Count +
+                " hard=" + tasks.Tasks.Count(t => t.DependencyMode == TaskDependencyMode.Hard) +
+                " soft=" + tasks.Tasks.Count(t => t.DependencyMode == TaskDependencyMode.Soft) +
+                " unclassified=" + tasks.Tasks.Count(t => t.Predecessors.Count > 0 &&
+                    t.DependencyMode == TaskDependencyMode.Unspecified));
+        }
+
+        /// <summary>Заполняет отсутствующие данные и классифицирует прежние связи по календарю проекта.</summary>
+        private static void PrepareMetadata(ListTasks tasks, string legacyFile, bool onlyUnpublished = false)
+        {
+            if (tasks.Tasks.Any(t => t.Predecessors.Count > 0 && t.DependencyMode == TaskDependencyMode.Unspecified &&
+                (!onlyUnpublished || t.PersistentId == Guid.Empty)))
+                TaskMetadata.ClassifyLegacy(tasks, BatchSettings.ReadHolidays(legacyFile), onlyUnpublished);
+            foreach (Task task in tasks.Tasks) task.EnsurePersistentId();
+            if (tasks.Tasks.Select(t => t.PersistentId).Distinct().Count() != tasks.Tasks.Count)
+                throw new InvalidDataException("Повторяющийся идентификатор экземпляра задачи.");
+        }
+
+        /// <summary>После штатной миграции получает ссылку на журнал из проверенного HEAD, не читая историю.</summary>
+        /// <param name="legacyFile">Путь файла задач выбранного проекта.</param>
+        internal static string ReadJournalHashLocked(string legacyFile)
+        {
+            InitializeLocked(legacyFile);
+            return ReadHead(StoreDirectory(legacyFile)).JournalHash;
+        }
+
+        /// <summary>Читает справочник тегов текущего манифеста.</summary>
+        internal static string[] ReadTagCatalogLocked(string legacyFile)
+        {
+            InitializeLocked(legacyFile);
+            return ReadHead(StoreDirectory(legacyFile)).Tags;
         }
 
         /// <summary>
@@ -538,15 +663,19 @@ namespace time_schedule
         /// При отсутствии исходных отпечатков проверяет все сегменты.
         /// </summary>
         internal static void CommitLocked(string legacyFile, ListTasks changed,
-            IDictionary<long, string> sourceHashes)
+            IDictionary<long, string> sourceHashes, DateJournalBatch journal = null)
         {
             string root = StoreDirectory(legacyFile);
             Head previous = ReadHead(root);
+            PrepareMetadata(changed, legacyFile, true);
+            changed.MergeTagCatalog(changed.TagCatalogEdited ? null : previous.Tags);
+            changed.TagCatalogEdited = false;
             Stopwatch timing = TaskStore.TimingSink == null ? null : Stopwatch.StartNew();
             var next = new Head {
                 Generation = checked(previous.Generation + 1),
                 LegacyHash = previous.LegacyHash,
-                RangeSize = previous.RangeSize
+                RangeSize = previous.RangeSize,
+                Tags = changed.TagCatalog.ToArray(), JournalHash = previous.JournalHash
             };
             foreach (var entry in previous.Segments) next.Segments.Add(entry.Key, entry.Value);
             HashSet<long> candidates = sourceHashes == null
@@ -559,7 +688,8 @@ namespace time_schedule
             long segmentsMs = timing == null ? 0 : timing.ElapsedMilliseconds - selectionMs;
             string selectionInfo = " select-segments-ms=" + selectionMs +
                 " candidate-segments=" + (candidates == null ? "all" : candidates.Count.ToString(CultureInfo.InvariantCulture));
-            if (!changedContent)
+            bool catalogChanged = !previous.Tags.SequenceEqual(next.Tags);
+            if (!changedContent && !catalogChanged)
             {
                 if (timing != null)
                     TaskStore.ReportCompactTiming("commit legacy-check-ms=0 compare-segments-ms=" + segmentsMs +
@@ -567,6 +697,7 @@ namespace time_schedule
                 return;
             }
             CreateBackupLocked(legacyFile);
+            next.JournalHash = TaskDateJournalStore.Append(legacyFile, previous.JournalHash, journal);
 #if DEBUG
             BatchCommitFaultProbe?.Invoke(false);
 #endif
@@ -805,7 +936,9 @@ namespace time_schedule
             }
             result.LegacyReadMs = watch.ElapsedMilliseconds;
             watch.Restart();
-            var current = new Head { Generation = 1, LegacyHash = baseline, RangeSize = segmentSize };
+            PrepareMetadata(source, legacyFile);
+            source.MergeTagCatalog(null);
+            var current = new Head { Generation = 1, LegacyHash = baseline, RangeSize = segmentSize, Tags = source.TagCatalog.ToArray() };
             WriteChangedSegments(testStoreDirectory, source, current);
             WriteHead(testStoreDirectory, current);
             result.MigrationMs = watch.ElapsedMilliseconds;
@@ -871,11 +1004,15 @@ namespace time_schedule
             foreach (CompactTaskRecord r in ordered)
                 if (!numbers.Add(r.Item.Number))
                     throw new InvalidDataException("Повторяющийся номер задачи: " + r.Item.Number);
+            if (head.FormatVersion >= MetadataHeadVersion && (ordered.Any(x => x.Item.PersistentId == Guid.Empty) ||
+                ordered.Select(x => x.Item.PersistentId).Distinct().Count() != ordered.Count))
+                throw new InvalidDataException("Манифест содержит отсутствующие или повторяющиеся идентификаторы задач.");
             sourceHashes = captureSourceHashes
                 ? ordered.ToDictionary(x => x.Item.Number, x => x.SourceHash)
                 : null;
             var tasks = new ListTasks();
             tasks.SetTasks(ordered.Select(x => x.Item).ToList());
+            tasks.MergeTagCatalog(head.Tags);
             return tasks;
         }
 
@@ -907,9 +1044,12 @@ namespace time_schedule
                     if ((!newHashes.TryGetValue(pair.Key, out hash) || hash != pair.Value) && !expected.ContainsKey(pair.Key))
                         throw new TaskConflictException("Изменение затронуло неподтверждённую задачу № " + pair.Key);
                 }
-                var next = new Head { Generation = checked(oldHead.Generation + 1), LegacyHash = oldHead.LegacyHash, RangeSize = oldHead.RangeSize };
+                PrepareMetadata(before, legacyFile);
+                before.MergeTagCatalog(oldHead.Tags);
+                var next = new Head { Generation = checked(oldHead.Generation + 1), LegacyHash = oldHead.LegacyHash, RangeSize = oldHead.RangeSize,
+                    Tags = before.TagCatalog.ToArray(), JournalHash = oldHead.JournalHash };
                 foreach (var entry in oldHead.Segments) next.Segments.Add(entry.Key, entry.Value);
-                if (WriteChangedSegments(storeDirectory, before, next))
+                if (WriteChangedSegments(storeDirectory, before, next) || !oldHead.Tags.SequenceEqual(next.Tags))
                     WriteHead(storeDirectory, next);
                 return before;
             }
@@ -1093,6 +1233,32 @@ namespace time_schedule
             WriteHead(root, head, false);
         }
 
+        /// <summary>Сохраняет историю после восстановления старых задач или повреждённого HEAD.</summary>
+        /// <param name="legacyFile">Файл выбранного проекта.</param>
+        /// <param name="current">Текущий проверенный манифест, при повреждении может отсутствовать.</param>
+        /// <param name="archived">Подтверждённый резервный снимок.</param>
+        private static string RestoreJournal(string legacyFile, Head current, Head archived)
+        {
+            string latest = current == null ? LatestArchivedJournal(legacyFile) : current.JournalHash;
+            TaskDateJournalStore.VerifyChain(legacyFile, latest);
+            if (latest != archived.JournalHash) TaskDateJournalStore.VerifyChain(legacyFile, archived.JournalHash);
+            return TaskDateJournalStore.Merge(legacyFile, latest, archived.JournalHash);
+        }
+
+        /// <summary>Ищет последнюю подтверждаемую ссылку в резервных HEAD, не используя сиротские блоки.</summary>
+        private static string LatestArchivedJournal(string legacyFile)
+        {
+            string history = Path.Combine(StoreDirectory(legacyFile), "history");
+            if (!Directory.Exists(history)) return "";
+            foreach (string file in Directory.GetFiles(history, "HEAD-*").OrderByDescending(name => Path.GetFileName(name), StringComparer.Ordinal))
+            {
+                try { return ReadHeadFile(file).JournalHash; }
+                catch (Exception ex) when (IsDamagedRecoveryCandidate(ex))
+                { Trace.WriteLine("Непригодный резервный HEAD журнала: " + ex.Message); }
+            }
+            return "";
+        }
+
         /// <summary>Публикует HEAD и при восстановлении отдельно сохраняет повреждённый исходник.</summary>
         private static void WriteHead(string root, Head head, bool recovering)
         {
@@ -1116,8 +1282,17 @@ namespace time_schedule
                         writer.Write(segment.Key);
                         writer.Write(segment.Value);
                     }
+                    if (head.Tags.Length > 100000 || !TaskMetadata.NormalizeTags(head.Tags).SequenceEqual(head.Tags))
+                        throw new InvalidDataException("Недопустимый справочник тегов.");
+                    writer.Write(head.Tags.Length);
+                    foreach (string tag in head.Tags) writer.Write(tag);
+                    if (!string.IsNullOrEmpty(head.JournalHash) && !TaskDateJournalStore.IsHash(head.JournalHash))
+                        throw new InvalidDataException("Недопустимая ссылка на журнал дат.");
+                    writer.Write(head.JournalHash ?? "");
                     writer.Flush();
                     byte[] payload = buffer.ToArray();
+                    if (payload.Length > 10000000 - 32)
+                        throw new InvalidDataException("Манифест хранилища превышает допустимый размер.");
                     using (var sha = SHA256.Create())
                     {
                         byte[] hash = sha.ComputeHash(payload);
@@ -1180,9 +1355,13 @@ namespace time_schedule
             using (var input = new MemoryStream(bytes, 0, bytes.Length - 32, false))
             using (var reader = new BinaryReader(input))
             {
-                if (reader.ReadInt32() != HeadMagic || reader.ReadInt32() != HeadVersion)
+                if (reader.ReadInt32() != HeadMagic)
                     throw new InvalidDataException("Неизвестный формат манифеста");
-                var result = new Head { Generation = reader.ReadInt64(), RangeSize = reader.ReadInt32(), LegacyHash = reader.ReadString() };
+                int version = reader.ReadInt32();
+                if (version != LegacyHeadVersion && version != MetadataHeadVersion && version != CatalogHeadVersion && version != HeadVersion)
+                    throw new IOException("Версия хранилища не поддерживается этой версией TimeSchedule. Обновите программу.");
+                var result = new Head { FormatVersion = version, Generation = reader.ReadInt64(),
+                    RangeSize = reader.ReadInt32(), LegacyHash = reader.ReadString() };
                 if (result.RangeSize < 32 || result.RangeSize > 512)
                     throw new InvalidDataException("Некорректный размер сегмента в манифесте");
                 int count = reader.ReadInt32();
@@ -1190,6 +1369,20 @@ namespace time_schedule
                     throw new InvalidDataException("Некорректное число сегментов");
                 for (int i = 0; i < count; i++)
                     result.Segments.Add(reader.ReadInt64(), reader.ReadString());
+                if (version >= CatalogHeadVersion)
+                {
+                    int tags = reader.ReadInt32();
+                    if (tags < 0 || tags > 100000) throw new InvalidDataException("Некорректное число тегов в справочнике.");
+                    result.Tags = Enumerable.Range(0, tags).Select(i => reader.ReadString()).ToArray();
+                    if (!TaskMetadata.NormalizeTags(result.Tags).SequenceEqual(result.Tags))
+                        throw new InvalidDataException("Некорректный справочник тегов.");
+                }
+                if (version >= HeadVersion)
+                {
+                    result.JournalHash = reader.ReadString();
+                    if (result.JournalHash.Length != 0 && !TaskDateJournalStore.IsHash(result.JournalHash))
+                        throw new InvalidDataException("Некорректная ссылка на журнал дат.");
+                }
                 if (input.Position != input.Length)
                     throw new InvalidDataException("Лишние данные в манифесте");
                 return result;
@@ -1211,6 +1404,9 @@ namespace time_schedule
                 if (a.Number != b.Number || a.Status != b.Status ||
                     a.Name != b.Name || a.PersonFamaly != b.PersonFamaly ||
                     a.TaskNumberAfter != b.TaskNumberAfter ||
+                    a.PersistentId != b.PersistentId || a.DependencyMode != b.DependencyMode ||
+                    !a.Predecessors.SequenceEqual(b.Predecessors) || !a.Tags.SequenceEqual(b.Tags) ||
+                    a.Comment != b.Comment ||
                     a.DateStart.Ticks != b.DateStart.Ticks || a.DateStart.Kind != b.DateStart.Kind ||
                     a.DateFinish.Ticks != b.DateFinish.Ticks || a.DateFinish.Kind != b.DateFinish.Kind ||
                     a.CountDays != b.CountDays || a.CountWorkingDays != b.CountWorkingDays ||

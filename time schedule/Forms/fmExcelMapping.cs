@@ -104,6 +104,19 @@ namespace time_schedule
             ClientSize = new System.Drawing.Size(Math.Max(850, ClientSize.Width), expanded ? 650 : 365);
         }
 
+        /// <summary>Восстанавливает параметры после ошибки записи книги, требуя нового подтверждения.</summary>
+        internal void RestoreExportSettings(ExcelExportPlan previous)
+        {
+            ShowEditor(true);
+            exportJournal.Checked = previous != null && previous.JournalSheetName != null;
+            if (previous != null && previous.ClearThrough > 0)
+            {
+                clearThrough.Value = previous.ClearThrough;
+                clearTail.Checked = true;
+            }
+            EnableFields();
+        }
+
         /// <summary>Перечитывает настройки после изменения, сохраняя нужный идентификатор.</summary>
         private void Reload(string id)
         {
@@ -164,16 +177,18 @@ namespace time_schedule
                 else { sheets.SelectedIndex = -1; status.Text = "Лист «" + sheet + "» отсутствует. Выберите другой."; }
                 firstRow.Value = profile.FirstRow; headers.Checked = profile.WriteHeaders; headerRow.Value = profile.HeaderRow;
                 mappings.Rows.Clear();
+                profile = profile.WithUnifiedPrevious();
                 if (exportMode)
                 {
                     foreach (var column in profile.Columns) mappings.Rows.Add(ExcelMapping.Labels[(int)column.Field],
                         ExcelMapping.ColumnName(column.Column), column.Header);
                 }
-                else for (int i = 0; i < ExcelMapping.Labels.Length; i++)
+                else foreach (TaskField supported in ExcelMapping.VisibleFields.Where(f => f != TaskField.NameWithMainTag && f != TaskField.RecentDateChanges))
                 {
+                    int i = (int)supported;
                     var column = profile.Columns.FirstOrDefault(c => (int)c.Field == i);
                     mappings.Rows.Add(ExcelMapping.Labels[i], column == null ? (i == (int)TaskField.Days ? CalculateDaysLabel : "Не использовать") : ExcelMapping.ColumnName(column.Column), "");
-                    mappings.Rows[i].Cells[0].ReadOnly = true;
+                    mappings.Rows[mappings.Rows.Count - 1].Cells[0].ReadOnly = true;
                 }
                 clearTail.Checked = false;
                 clearThrough.Value = Math.Min(ExcelMapping.MaxRow, Math.Max(1L, (long)profile.FirstRow + taskCount - 1));
@@ -387,7 +402,8 @@ namespace time_schedule
                     throw new InvalidDataException("Выберите файл результата XLSM.");
                 int clear = !profile.IsStandard && clearTail.Checked ? (int)clearThrough.Value : 0;
                 BeginWork();
-                var plan = await System.Threading.Tasks.Task.Run(() => ExcelTaskExport.Preview(bookPath, path, profile, taskCount, clear));
+                bool journal = exportJournal.Checked;
+                var plan = await System.Threading.Tasks.Task.Run(() => ExcelTaskExport.Preview(bookPath, path, profile, taskCount, clear, journal));
                 if (IsDisposed || Disposing || work.IsCancellationRequested || Maintenance.ShutdownRequested) return;
                 FinishWork();
                 string details = ExportSummary(plan);
@@ -409,20 +425,22 @@ namespace time_schedule
             return "Файл: " + OutputPath + "\nЛист: " + plan.SheetName + (plan.CreateSheet ? " (создать листов: " + plan.NewSheetNames.Length + ")" : "") +
                 "\nЗадач: " + taskCount + "\nСтроки: " + p.FirstRow + "–" + last + "\nСтолбцы: " + columns +
                 "\n" + (p.WriteHeaders ? "Заголовки: строка " + p.HeaderRow : "Заголовки не изменяются.") +
-                (p.IsStandard ? "\nСтандартная очистка A–H с 2-й строки." :
+                (p.IsStandard ? "\nСтандартная очистка назначенных столбцов с 2-й строки; служебные столбцы сохраняются." :
                     "\nБудет заменено заполненных ячеек: " + plan.Occupied +
                     ". Ниже области останется: " + plan.Tail + (plan.ClearThrough > 0 ? ". Очистка до " + plan.ClearThrough : "")) +
                 (p.CreateWithoutTemplate ? "\nНовая книга без шаблона." : "\nНовая книга на основе шаблона; шаблон остаётся неизменным.") +
+                (plan.JournalSheetName != null ? "\nПолная история выбранных задач: лист «" + plan.JournalSheetName + "»." : "") +
                 (plan.OutputHash != null ? "\nСуществующая книга результата будет заменена." : "");
         }
 
         /// <summary>Выбирает путь новой книги, не изменяя данные до подтверждения.</summary>
         private void Browse(object sender, EventArgs e)
         {
-            using (var dialog = new SaveFileDialog { Filter = "Книга Excel с макросами (*.xlsm)|*.xlsm",
-                FileName = Path.GetFileName(output.Text), InitialDirectory = Path.GetDirectoryName(output.Text),
-                AddExtension = true, DefaultExt = "xlsm", OverwritePrompt = false })
-                if (dialog.ShowDialog(this) == DialogResult.OK) output.Text = Path.ChangeExtension(dialog.FileName, ".xlsm");
+            using (var dialog = new fmFolderChoice { Text = "Сохранить новую книгу Excel (*.xlsm)",
+                FilePattern = "*.xlsm", InitialName = Path.GetFileName(output.Text),
+                InitialDirectory = Path.GetDirectoryName(output.Text), AllowExistingFile = true,
+                FileNameFor = name => fmFolderChoice.NameWithExtension(name, ".xlsm") })
+                if (dialog.ShowDialog(this) == DialogResult.OK) output.Text = dialog.SelectedFilePath;
         }
 
         /// <summary>Запрещает повторный запуск и изменение параметров во время фоновой проверки.</summary>

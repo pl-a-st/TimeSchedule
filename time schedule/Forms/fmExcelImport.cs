@@ -83,11 +83,11 @@ namespace time_schedule
         private async void ChooseFile(object sender, EventArgs e)
         {
             if (!CanDiscard()) return;
-            using (var dialog = new OpenFileDialog { Filter = "Книги Excel (*.xlsx;*.xlsm)|*.xlsx;*.xlsm",
-                CheckFileExists = true, RestoreDirectory = true })
+            using (var dialog = new fmFolderChoice { Text = "Открыть книгу Excel", FilePattern = "*.xlsx;*.xlsm",
+                InitialDirectory = string.IsNullOrEmpty(fileName) ? null : Path.GetDirectoryName(fileName) })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK || Maintenance.ShutdownRequested) return;
-                fileName = dialog.FileName;
+                fileName = dialog.SelectedFilePath;
             }
             await LoadSheet(0, true);
         }
@@ -329,16 +329,61 @@ namespace time_schedule
             catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); }
         }
 
+        /// <summary>Согласует незнакомые теги только для фактического пакета, не изменяя исходный черновик и справочник.</summary>
+        /// <param name="candidate">Подготовленный пакет отмеченных видимых строк.</param>
+        private TaskTablePlan ApproveImportedTags(TaskTablePlan candidate)
+        {
+            if (!candidate.Changes.Any(c => c.Row.Input[(int)TaskField.Tags] != null)) return candidate;
+            var known = snapshot.TagCatalog.ToDictionary(t => t, t => t, StringComparer.OrdinalIgnoreCase);
+            var unknown = TaskMetadata.NormalizeTags(candidate.Changes.SelectMany(c => c.Desired.Tags).Where(t => !known.ContainsKey(t)));
+            if (unknown.Length > 0)
+            {
+                using (var dialog = new ImportTagApprovalForm(unknown))
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return null;
+                    foreach (string tag in dialog.Approved) known.Add(tag, tag);
+                }
+            }
+            candidate = PrepareApprovedTagPlan(candidate, known);
+            candidate.ConfirmedTagCatalog = snapshot.TagCatalog.ToArray();
+            return candidate;
+        }
+
+        /// <summary>Повторно проверяет тот же набор строк после замены тегов каноническими и исключения несогласованных.</summary>
+        /// <param name="candidate">Первоначальный план подтверждаемых видимых строк.</param>
+        /// <param name="known">Справочник с согласованными новыми именами.</param>
+        private TaskTablePlan PrepareApprovedTagPlan(TaskTablePlan candidate, Dictionary<string, string> known)
+        {
+            var included = new HashSet<int>(candidate.Changes.Select(c => c.Row.SourceRow));
+            int field = (int)TaskField.Tags;
+            var replacements = new Dictionary<TaskTableRow, TaskTableRow>();
+            foreach (var row in table.Items.Where(r => included.Contains(r.SourceRow) && r.Input[field] != null))
+            {
+                string canonical = TaskMetadata.TagText(TaskMetadata.TagsFromText(row.Input[field])
+                    .Where(known.ContainsKey).Select(t => known[t]));
+                if (canonical == row.Input[field]) continue;
+                var copy = row.CopyDraft(); copy.Input[field] = canonical;
+                replacements.Add(row, copy);
+            }
+            if (replacements.Count == 0) return candidate;
+            var rows = table.Items.Select(r => replacements.TryGetValue(r, out TaskTableRow copy) ? copy : r).ToArray();
+            var scope = new HashSet<TaskTableRow>(rows.Where(r => included.Contains(r.SourceRow)));
+            return TaskTableBatch.PrepareScoped(taskFile, rows, scope, true, snapshot, people, settings, taskColor, removedRows);
+        }
+
         /// <summary>Предупреждает об изменении состава и показывает номера и связи точного пакета, если они изменились из-за фильтра.</summary>
         /// <param name="confirmed">Точный пакет, который будет опубликован после согласия.</param>
         private string ConfirmationText(TaskTablePlan confirmed)
         {
             int hidden = table.Items.Count - table.VisibleItems.Count();
+            string status = "Создание: " + confirmed.Changes.Count(c => c.Existing == null) + "; изменение: " +
+                confirmed.Changes.Count(c => c.Existing != null && c.Changed) + "; без изменений: " +
+                confirmed.Changes.Count(c => !c.Changed) + ".";
             if (hidden == 0) return table.HasActiveFilters
-                ? "Фильтр или поиск активен. Все строки видны. Импортируются только отмеченные задачи.\n" + lblStatus.Text
-                : lblStatus.Text;
+                ? "Фильтр или поиск активен. Все строки видны. Импортируются только отмеченные задачи.\n" + status
+                : status;
             var text = "Часть задач не видна из-за фильтра или поиска (" + hidden + ").\n" +
-                "Добавлены или изменены будут только выбранные видимые задачи (" + confirmed.Changes.Count + ").\n" + lblStatus.Text;
+                "Добавлены или изменены будут только выбранные видимые задачи (" + confirmed.Changes.Count + ").\n" + status;
             var displayed = table.Items.ToDictionary(r => r.SourceRow);
             var changes = confirmed.Changes.Where(c => c.Row.Display[0] != displayed[c.Row.SourceRow].Display[0] ||
                 c.Row.Display[6] != displayed[c.Row.SourceRow].Display[6]).Select(c => "Строка " + c.Row.SourceRow +
@@ -361,7 +406,25 @@ namespace time_schedule
             if (settings == null || rows.Length == 0 || attempted || Maintenance.ShutdownRequested) return;
             try
             {
-                if (EditGroupValue(this, rows, field, settings, taskColor)) QueuePreview();
+                if (field == (int)TaskField.Tags)
+                {
+                    using (var dialog = new TaskTagsEditor(taskFile, TaskMetadata.TagsFromText(rows[0].Display[field]), true))
+                        if (dialog.ShowDialog(this) == DialogResult.OK)
+                        {
+                            foreach (var row in rows) row.Input[field] = TaskMetadata.TagText(dialog.Tags);
+                            QueuePreview();
+                        }
+                }
+                else if (field == (int)TaskField.Comment)
+                {
+                    using (var dialog = new TaskCommentEditor(rows[0].Display[field], true))
+                        if (dialog.ShowDialog(this) == DialogResult.OK)
+                        {
+                            foreach (var row in rows) row.Input[field] = dialog.Comment;
+                            QueuePreview();
+                        }
+                }
+                else if (EditGroupValue(this, rows, field, settings, taskColor)) QueuePreview();
             }
             catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); }
         }
@@ -444,14 +507,21 @@ namespace time_schedule
             if (plan == null || !plan.Valid || attempted || Program.UserType != UserType.Admin || Maintenance.ShutdownRequested) return;
             if (!string.Equals(Path.GetFullPath(Dals.TakeMainPathFile(Constants.TASKS_BIN)), taskFile, StringComparison.OrdinalIgnoreCase))
             { ShowError(new InvalidOperationException("Хранилище изменилось. Откройте импорт заново.")); return; }
-            var confirmed = plan;
+            TaskTablePlan confirmed;
+            try { confirmed = ApproveImportedTags(plan); }
+            catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); return; }
+            if (confirmed == null) return;
+            if (!confirmed.Valid) { ThemedMessageBox.Show(this, "После отбора тегов пакет требует повторной проверки."); return; }
             if (ThemedMessageBox.Show(this, ConfirmationText(confirmed), "Подтвердить импорт", MessageBoxButtons.YesNo,
                 MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             if (Maintenance.ShutdownRequested) return;
+            DateJournalIntent journal;
+            try { if (!DateJournalDialogs.ApprovePlan(this, confirmed, DateJournalSource.Excel, out journal)) return; }
+            catch (Exception ex) when (IsRecoverable(ex)) { ShowError(ex); return; }
             attempted = true; SetControls();
             System.Diagnostics.Trace.WriteLine("TimeSchedule import confirmed: rows=" + confirmed.Changes.Count +
                 "; total=" + table.Items.Count + "; visible=" + table.VisibleItems.Count());
-            BatchTaskResult result = TaskTableBatch.Commit(confirmed);
+            BatchTaskResult result = TaskTableBatch.Commit(confirmed, journal);
             NeedsRefresh = result.Status != BatchPublicationStatus.NotPublished;
             if (result.Error != null) BatchImportDiagnostics.Write("Импорт: " + result.Status + "; " + taskFile +
                 "; номера: " + string.Join(", ", confirmed.Changes.Select(c => c.Row.SourceRow + " → " + c.Number)), result.Error);

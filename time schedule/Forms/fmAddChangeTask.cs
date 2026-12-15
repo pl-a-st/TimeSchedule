@@ -28,6 +28,34 @@ namespace time_schedule
     {
         Task thisTask = new Task();
         private DateTime FinishDateBeforeChange;
+        /// <summary>Снимок именно открытой задачи, независимый от глобально выбранной задачи.</summary>
+        private Task editorOriginal;
+        /// <summary>Не пересчитывает исходные даты при заполнении существующей карточки.</summary>
+        private bool loadingTaskDates;
+        /// <summary>Панель новых полей, отсутствующая в режиме прежней групповой правки.</summary>
+        private Panel metadataPanel;
+        /// <summary>Только отображение назначения тегов; редактирование в отдельном окне.</summary>
+        private TextBox metadataTags;
+        /// <summary>Только краткое отображение комментария.</summary>
+        private TextBox metadataComment;
+        /// <summary>Независимый черновик упорядоченных тегов.</summary>
+        private string[] draftTags = Array.Empty<string>();
+        /// <summary>Справочник опубликован независимо от результата карточки.</summary>
+        private bool catalogWasChanged;
+        /// <summary>Независимый черновик комментария.</summary>
+        private string draftComment = "";
+        /// <summary>Явный выбор режима связи с предшественником.</summary>
+        private ComboBox dependencyMode;
+        /// <summary>Полный набор предшественников, изменяемый только после подтверждения выбора.</summary>
+        private long[] draftPredecessors = Array.Empty<long>();
+        /// <summary>Краткое отображение всех номеров предшественников.</summary>
+        private TextBox predecessorNumbers;
+        /// <summary>Исходная координата нижней команды копирования для группового режима.</summary>
+        private int copyOriginalTop;
+        /// <summary>Путь проекта, открытого в карточке.</summary>
+        private string metadataProjectFile;
+        /// <summary>Кнопка просмотра сохранённой истории существующей задачи.</summary>
+        private Button journalButton;
         /// <summary>Отпечатки редактируемой задачи и её зависимых задач на момент открытия формы.</summary>
         private Dictionary<long, string> expectedTaskVersions = new Dictionary<long, string>();
         LoadRefreshForm thisloadRefreshForm;
@@ -49,6 +77,7 @@ namespace time_schedule
         {
 
             InitializeComponent();
+            InitializeMetadataEditor();
             InitializeEditorTheme();
             thisloadRefreshForm = loadRefreshForm;
         }
@@ -56,6 +85,7 @@ namespace time_schedule
         {
 
             InitializeComponent();
+            InitializeMetadataEditor();
             InitializeEditorTheme();
         }
         public NumericUpDown GetPriority()
@@ -81,6 +111,197 @@ namespace time_schedule
         public void SetCreateOrChange(CreateOrChange createOrChange)
         {
             CreateOrChange = createOrChange;
+            bool single = createOrChange != CreateOrChange.ChangeToSelectTasks;
+            metadataPanel.Visible = single;
+            journalButton.Visible = createOrChange == CreateOrChange.Change;
+            btnCopyAnotherProject.Top = single ? metadataPanel.Bottom + 7 : copyOriginalTop + 29;
+            journalButton.Top = btnCopyAnotherProject.Top;
+            ClientSize = new Size(ClientSize.Width, btnCopyAnotherProject.Bottom + 14);
+        }
+
+        /// <summary>Размещает две компактные строки просмотра и выбор режима связи без изменения прежних контролов.</summary>
+        private void InitializeMetadataEditor()
+        {
+            copyOriginalTop = btnCopyAnotherProject.Top;
+            groupBox1.Height += 29;
+            groupBox2.Height += 29;
+            label3.Top += 29;
+            dTmTaskDateStart.Top += 29;
+            rBnDayStart.Top += 29;
+            label4.Top += 29;
+            dTmTaskDateFinish.Top += 29;
+            rBnDayFinish.Top += 29;
+            nUpDnPreviousTask.Visible = false;
+            predecessorNumbers = new TextBox { Name = "predecessorNumbers", ReadOnly = true,
+                Bounds = nUpDnPreviousTask.Bounds, TabStop = false };
+            groupBox1.Controls.Add(predecessorNumbers);
+            label6.Text = "После задач:";
+            metadataPanel = new Panel { Bounds = new Rectangle(10, groupBox1.Bottom + 8, ClientSize.Width - 22, 47),
+                Name = "metadataPanel", TabIndex = 30 };
+            int right = 290;
+            var tagsLabel = new Label { Text = "Теги", AutoSize = true, Location = new Point(0, 0) };
+            var commentLabel = new Label { Text = "Комментарий", AutoSize = true, Location = new Point(right, 0) };
+            metadataTags = new TextBox { Name = "metadataTags", AccessibleName = "Теги задачи", ReadOnly = true,
+                Bounds = new Rectangle(0, 19, 244, 22), TabStop = false };
+            metadataComment = new TextBox { Name = "metadataComment", AccessibleName = "Комментарий задачи", ReadOnly = true,
+                Bounds = new Rectangle(right, 19, metadataPanel.Width - right - 34, 22), TabStop = false };
+            var editTags = new Button { Text = "…", AccessibleName = "Просмотр и редактирование тегов", Bounds = new Rectangle(250, 18, 28, 24) };
+            var editComment = new Button { Text = "…", AccessibleName = "Просмотр и редактирование комментария",
+                Bounds = new Rectangle(metadataPanel.Width - 28, 18, 28, 24) };
+            editTags.Click += (sender, args) => EditTaskTags();
+            editComment.Click += (sender, args) => EditTaskComment();
+            var modeLabel = new Label { Text = "Режим связи:", AutoSize = true, Location = new Point(6, 105) };
+            dependencyMode = new ComboBox { Name = "dependencyMode", DropDownStyle = ComboBoxStyle.DropDownList,
+                Bounds = new Rectangle(100, 100, 178, 24), Enabled = false };
+            dependencyMode.Items.AddRange(new object[] { TaskMetadata.DependencyLabel(TaskDependencyMode.Hard),
+                TaskMetadata.DependencyLabel(TaskDependencyMode.Soft) });
+            dependencyMode.SelectedIndex = 1;
+            dependencyMode.SelectedIndexChanged += (sender, args) => UpdateDependencyControls(true);
+            groupBox1.Controls.AddRange(new Control[] { modeLabel, dependencyMode });
+            metadataPanel.Controls.AddRange(new Control[] { tagsLabel, commentLabel, metadataTags,
+                metadataComment, editTags, editComment });
+            Controls.Add(metadataPanel);
+            btnCopyAnotherProject.Top = metadataPanel.Bottom + 7;
+            journalButton = new Button { Text = "Журнал изменений", Bounds = new Rectangle(10,
+                btnCopyAnotherProject.Top, 170, btnCopyAnotherProject.Height), Enabled = false, Visible = false };
+            journalButton.Click += (sender, args) => DateJournalDialogs.Open(this, metadataProjectFile, editorOriginal?.PersistentId);
+            Controls.Add(journalButton);
+            ClientSize = new Size(ClientSize.Width, btnCopyAnotherProject.Bottom + 14);
+        }
+
+        /// <summary>Загружает текущие назначения, не меняя сохранённый режим и даты.</summary>
+        private void LoadMetadataEditor()
+        {
+            metadataProjectFile = Path.GetFullPath(Dals.TakeMainPathFile(Constants.TASKS_BIN));
+            journalButton.Enabled = editorOriginal != null && editorOriginal.PersistentId != Guid.Empty;
+            draftTags = editorOriginal == null ? Array.Empty<string>() : editorOriginal.Tags.ToArray();
+            draftComment = editorOriginal == null ? "" : editorOriginal.Comment;
+            loadingTaskDates = true;
+            if (editorOriginal != null && editorOriginal.Predecessors.Count > 0 &&
+                editorOriginal.DependencyMode == TaskDependencyMode.Unspecified)
+                dependencyMode.Items.Add(TaskMetadata.DependencyLabel(TaskDependencyMode.Unspecified));
+            dependencyMode.SelectedIndex = editorOriginal != null && editorOriginal.Predecessors.Count > 0
+                ? ModeIndex(editorOriginal.DependencyMode) : 1;
+            loadingTaskDates = false;
+            UpdateDependencyControls(false);
+            RefreshMetadataSummary();
+        }
+
+        /// <summary>Отображает метаданные кратко, не допускает свободный ввод в карточке.</summary>
+        private void RefreshMetadataSummary()
+        {
+            metadataTags.Text = string.Join("; ", draftTags);
+            metadataComment.Text = string.Join(" ", draftComment.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        /// <summary>Открывает справочник и упорядоченные назначения текущей задачи.</summary>
+        private void EditTaskTags()
+        {
+            try
+            {
+                using (var dialog = new TaskTagsEditor(metadataProjectFile, draftTags, Program.UserType == UserType.Admin, catalogChanged: RebaseCatalogChange))
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                    { draftTags = dialog.Tags; RefreshMetadataSummary(); }
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is ArgumentException ||
+                ex is InvalidOperationException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                System.Diagnostics.Trace.WriteLine("TimeSchedule tag editor: " + ex);
+                ThemedMessageBox.Show(this, "Не удалось открыть справочник тегов: " + ex.Message);
+            }
+        }
+
+        /// <summary>Согласует черновик карточки с собственной публикацией справочника, не принимая сторонние изменения.</summary>
+        /// <param name="before">Снимок подтверждённых назначений до правки.</param>
+        /// <param name="after">Опубликованный снимок после правки справочника.</param>
+        /// <param name="oldTag">Прежнее имя.</param>
+        /// <param name="newTag">Новое имя или null при удалении.</param>
+        private void RebaseCatalogChange(ListTasks before, ListTasks after, string oldTag, string newTag)
+        {
+            draftTags = TaskMetadata.ReplaceTag(draftTags, oldTag, newTag);
+            var prior = before.Tasks.ToDictionary(t => t.Number);
+            catalogWasChanged = true;
+            foreach (var task in after.Tasks.Where(t => prior.ContainsKey(t.Number) &&
+                prior[t.Number].Tags.Contains(oldTag, StringComparer.OrdinalIgnoreCase)))
+                if (expectedTaskVersions.TryGetValue(task.Number, out string expected) &&
+                    expected == TaskStore.Fingerprint(prior[task.Number]))
+                {
+                    expectedTaskVersions[task.Number] = TaskStore.Fingerprint(task);
+                    if (editorOriginal?.Number == task.Number) editorOriginal = task;
+                }
+            RefreshMetadataSummary();
+        }
+
+        /// <summary>Открывает полный текст и принимает его только после подтверждения отдельной формы.</summary>
+        private void EditTaskComment()
+        {
+            using (var dialog = new TaskCommentEditor(draftComment, Program.UserType == UserType.Admin))
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                { draftComment = dialog.Comment; RefreshMetadataSummary(); }
+        }
+
+        /// <summary>Передаёт черновик в модель только при сохранении или явном копировании.</summary>
+        /// <param name="task">Новая или заменяющая запись.</param>
+        private void ApplyMetadataEditor(Task task)
+        {
+            task.SetTags(draftTags);
+            task.SetComment(draftComment);
+        }
+
+        /// <summary>Индекс строки комбобокса для сохранённого режима.</summary>
+        private static int ModeIndex(TaskDependencyMode mode) => mode == TaskDependencyMode.Hard ? 0 :
+            mode == TaskDependencyMode.Soft ? 1 : 2;
+
+        /// <summary>Выбранный режим, независимый от текста комбобокса.</summary>
+        private TaskDependencyMode SelectedDependencyMode => dependencyMode.SelectedIndex == 0 ? TaskDependencyMode.Hard :
+            dependencyMode.SelectedIndex == 1 ? TaskDependencyMode.Soft : TaskDependencyMode.Unspecified;
+
+        /// <summary>Обновляет доступность ручной даты; при явном выборе жёсткой связи совмещает начало с границей.</summary>
+        /// <param name="align">Разрешить сдвиг только при действии пользователя, не при загрузке.</param>
+        private void UpdateDependencyControls(bool align)
+        {
+            if (dependencyMode == null || loadingTaskDates) return;
+            bool admin = Program.UserType == UserType.Admin;
+            bool linked = rBnPreviousTask.Checked && draftPredecessors.Length > 0;
+            dependencyMode.Enabled = admin && linked;
+            dTmTaskDateStart.Enabled = admin && (!linked || SelectedDependencyMode == TaskDependencyMode.Soft);
+            if (align && linked && TryEarliestStart(draftPredecessors, out DateTime earliest) &&
+                (SelectedDependencyMode == TaskDependencyMode.Hard || dTmTaskDateStart.Value.Date < earliest))
+                AlignStart(earliest);
+        }
+
+        /// <summary>Определяет границу по последнему окончанию всех выбранных задач текущего снимка.</summary>
+        /// <param name="numbers">Номера предшественников.</param>
+        /// <param name="earliest">Первый допустимый рабочий день.</param>
+        private bool TryEarliestStart(long[] numbers, out DateTime earliest)
+        {
+            earliest = default(DateTime);
+            var parents = Program.ListTasksAllPersonToSave.Tasks.Where(t => numbers.Contains(t.Number)).ToArray();
+            if (parents.Length != numbers.Length || parents.Length == 0) return false;
+            DateTime finish = parents.Max(t => t.DateFinish);
+            if (finish >= dTmTaskDateStart.MaxDate) return false;
+            earliest = TaskMetadata.FirstWorkingAfter(finish, Program.listNonWorkingDays.NonWorkingDays);
+            return earliest >= dTmTaskDateStart.MinDate && earliest <= dTmTaskDateStart.MaxDate;
+        }
+
+        /// <summary>Переносит начало, не допуская обратного интервала при заданном окончании.</summary>
+        /// <param name="earliest">Новая ранняя дата начала.</param>
+        private void AlignStart(DateTime earliest)
+        {
+            if (rBnDayFinish.Checked && earliest > dTmTaskDateFinish.Value.Date)
+                rBnWorksDay.Checked = true;
+            dTmTaskDateStart.Value = earliest;
+        }
+
+        /// <summary>Отображает номера и наименования всех предшественников без возможности свободного ввода.</summary>
+        private void RefreshPredecessors()
+        {
+            var numbers = new HashSet<long>(draftPredecessors);
+            var names = Program.ListTasksAllPersonToSave.Tasks.Where(t => numbers.Contains(t.Number))
+                .ToDictionary(t => t.Number, t => t.Name);
+            predecessorNumbers.Text = string.Join("; ", draftPredecessors);
+            tBxPreviousTask.Text = string.Join("; ", draftPredecessors.Select(n =>
+                names.TryGetValue(n, out string name) ? name : "№ " + n + " (не найдена)"));
         }
 
         private void radioButton1_CheckedChanged(object sender, EventArgs e)
@@ -180,6 +401,7 @@ namespace time_schedule
                 }
                 if (CreateOrChange == CreateOrChange.Create)
                     LoadFmAddTaskToCreateTask();
+                LoadMetadataEditor();
                 if (Program.UserType != UserType.Admin)
                 {
                     foreach (Control control in WindowContentControls)
@@ -189,6 +411,7 @@ namespace time_schedule
                     cmBxTaskStatus.Enabled = true;
                     btnCreateTask.Enabled = true;
                     btnCancel.Enabled = true;
+                    journalButton.Enabled = editorOriginal != null && editorOriginal.PersistentId != Guid.Empty;
                 }
                 
             }
@@ -292,6 +515,7 @@ namespace time_schedule
         }
         private void LoadFmAddTaskToCangeTask()
         {
+            editorOriginal = Program.Task;
             nUpDnTaskNumber.Visible = true;
             nUpDnTaskNumber.Value = Program.Task.Number;
             lBlTaskNum.Visible = true;
@@ -305,22 +529,17 @@ namespace time_schedule
                     Program.Task.Status.ToString(),
                     true)
                 ).ToString().Replace('_', ' ');
-            nUpDnPreviousTask.Value = Program.Task.TaskNumberAfter;
+            loadingTaskDates = true;
             rBnDayStart.Checked = true;
+            draftPredecessors = Program.Task.Predecessors.ToArray();
             nUpDnPrioirity.Value = Program.Task.Priority;
-            if (nUpDnPreviousTask.Value > 0)
-            {
-                foreach (Task task in Program.ListTasksAllPersonToSave.Tasks)
-                {
-                    if (nUpDnPreviousTask.Value == task.Number)
-                        tBxPreviousTask.Text = task.Name;
-                }
-                rBnPreviousTask.Checked = true;
-            }
+            if (draftPredecessors.Length > 0) rBnPreviousTask.Checked = true;
+            RefreshPredecessors();
             rBnWorksDay.Checked = true;
             nUpDnCounWorkDay.Value = Program.Task.CountWorkingDays;
             dTmTaskDateStart.Value = Program.Task.DateStart.Date;
             dTmTaskDateFinish.Value = Program.Task.DateFinish.Date;
+            loadingTaskDates = false;
             TreeProjects.GetTreeFromTask(Program.Task);
             try
             {
@@ -336,6 +555,7 @@ namespace time_schedule
         }
         public void WorkDaysDatesCalculate()
         {
+            if (loadingTaskDates) return;
             if (rBnDayFinish.Checked)
             {
                 thisTask = new Task(dTmTaskDateStart.Value.Date, dTmTaskDateFinish.Value.Date);
@@ -349,7 +569,13 @@ namespace time_schedule
         }
         private void dTTaskDateStart_ValueChanged(object sender, EventArgs e)
         {
-
+            if (!loadingTaskDates && rBnPreviousTask.Checked && draftPredecessors.Length > 0 &&
+                TryEarliestStart(draftPredecessors, out DateTime earliest) &&
+                dTmTaskDateStart.Value.Date < earliest)
+            {
+                AlignStart(earliest);
+                return;
+            }
             Program.listNonWorkingDays.NonWorkDaysWrite(
                 dTmTaskDateStart.Value.Date,
                 dTmTaskDateFinish.Value.Date
@@ -387,20 +613,24 @@ namespace time_schedule
 
         private void rBtPreviousTask_CheckedChanged(object sender, EventArgs e)
         {
-            if (rBnDayStart.Checked)
+            if (!rBnPreviousTask.Checked)
             {
                 dTmTaskDateStart.Enabled = true;
-                nUpDnPreviousTask.Value = 0;
-                tBxPreviousTask.Text = string.Empty;
+                if (!loadingTaskDates)
+                {
+                    draftPredecessors = Array.Empty<long>();
+                    if (predecessorNumbers != null) RefreshPredecessors();
+                    if (dependencyMode != null) dependencyMode.SelectedIndex = 1;
+                }
                 btnPreviousTask.Enabled = false;
                 nUpDnPreviousTask.Enabled = false;
-                nUpDnPreviousTask.Enabled = false;
             }
-            if (!rBnDayStart.Checked)
+            if (rBnPreviousTask.Checked)
             {
                 btnPreviousTask.Enabled = true;
                 dTmTaskDateStart.Enabled = false;
             }
+            UpdateDependencyControls(false);
         }
         /// <summary>Выбирает исходный RGB в палитре без записи в задачу до подтверждения редактора.</summary>
         private void bTnColor_Click(object sender, EventArgs e)
@@ -438,15 +668,54 @@ namespace time_schedule
             {
                 return;
             }
-            if (CreateOrChange == CreateOrChange.Change)
+            if (!string.Equals(metadataProjectFile, Path.GetFullPath(Dals.TakeMainPathFile(Constants.TASKS_BIN)), StringComparison.OrdinalIgnoreCase))
+            {
+                ClickButton = ClickButton.Cancel;
+                ThemedMessageBox.Show(this, "Проект изменился. Откройте карточку заново.");
+                return;
+            }
+            bool linked = rBnPreviousTask.Checked && draftPredecessors.Length > 0;
+            if (rBnPreviousTask.Checked && !linked)
+            {
+                ClickButton = ClickButton.Cancel;
+                ThemedMessageBox.Show(this, "Выберите предшественника или режим «По дате начала».");
+                return;
+            }
+            if (linked && SelectedDependencyMode == TaskDependencyMode.Unspecified &&
+                (editorOriginal == null || !editorOriginal.Predecessors.SequenceEqual(draftPredecessors) ||
+                 editorOriginal.DependencyMode != TaskDependencyMode.Unspecified ||
+                 editorOriginal.DateStart != dTmTaskDateStart.Value.Date || editorOriginal.DateFinish != dTmTaskDateFinish.Value.Date))
+            {
+                ClickButton = ClickButton.Cancel;
+                ThemedMessageBox.Show(this, "Выберите жёсткую или мягкую связь.");
+                return;
+            }
+            if (linked && (editorOriginal == null || !editorOriginal.Predecessors.SequenceEqual(draftPredecessors) ||
+                editorOriginal.DependencyMode != SelectedDependencyMode || editorOriginal.DateStart != dTmTaskDateStart.Value.Date ||
+                editorOriginal.DateFinish != dTmTaskDateFinish.Value.Date) &&
+                (!TryEarliestStart(draftPredecessors, out DateTime earliest) ||
+                dTmTaskDateStart.Value.Date < earliest ||
+                SelectedDependencyMode == TaskDependencyMode.Hard && dTmTaskDateStart.Value.Date != earliest))
+            {
+                ClickButton = ClickButton.Cancel;
+                ThemedMessageBox.Show(this, "Дата начала не соответствует выбранным предшественникам. Уточните связи или дату начала.");
+                return;
+            }
+            if (CreateOrChange == CreateOrChange.Change && editorOriginal != null &&
+                editorOriginal.DateFinish != dTmTaskDateFinish.Value.Date)
                 WriteNewNonWorkigDays();
-            if (Program.SaveProgramData(PushNewTaskInListTasks, expectedTaskVersions) == Result.Sucess)
+            var result = Program.SaveProgramData(PushNewTaskInListTasks, expectedTaskVersions,
+                new DateJournalIntent { Source = DateJournalSource.Card,
+                    Roots = editorOriginal == null ? Array.Empty<long>() : new[] { editorOriginal.Number } });
+            if (result == Result.Sucess)
             {
                 Program.fmMain.ShowProgressbarAndMakeRefresh();
                 this.Close();
                 return;
             }
-            ThemedMessageBox.Show("Не удалось сохранить изменения. " + Program.SaveFailureMessage);
+            ClickButton = ClickButton.Cancel;
+            if (result != Result.Canceled)
+                ThemedMessageBox.Show("Не удалось сохранить изменения. " + Program.SaveFailureMessage);
         }
 
         /// <summary>Создаёт задачу либо изменяет выбранную в рамках подтверждённого снимка.</summary>
@@ -457,7 +726,11 @@ namespace time_schedule
             {
                 task = GetTaskForCreateChange(Program.ListTasksAllPersonToSave.GetNextNumForTask());
                 task.GetTreeProjects().SetTreeViewProjects(TreeProjects.ListTreeNode);
+                ApplyMetadataEditor(task);
+                task.SetPredecessors(draftPredecessors, SelectedDependencyMode);
                 Program.ListTasksAllPersonToSave.AddTask(task);
+                if (task.Predecessors.Count != 0)
+                    ValidateCardDependencies(task);
             }
             if (CreateOrChange == CreateOrChange.Change)
             {
@@ -475,13 +748,17 @@ namespace time_schedule
             {
                 if (Program.ListTasksAllPersonToSave.Tasks[i].Number == nUpDnTaskNumber.Value)
                 {
+                    Task previous = Program.ListTasksAllPersonToSave.Tasks[i];
+                    task.CopyMetadataFrom(previous, true);
+                    bool linksChanged = !previous.Predecessors.SequenceEqual(draftPredecessors) ||
+                        draftPredecessors.Length > 0 && previous.DependencyMode != SelectedDependencyMode;
+                    if (linksChanged) task.SetPredecessors(draftPredecessors, SelectedDependencyMode);
+                    ApplyMetadataEditor(task);
                     if (Program.UserType != UserType.Admin)
-                        task.SetTaskColor(Program.ListTasksAllPersonToSave.Tasks[i].Color);
-                    if (Program.ListTasksAllPersonToSave.Tasks[i].DateFinish.Date != task.DateFinish.Date)
-                    {
-                        ChekTaskAfter(task);
-                    }
+                        task.SetTaskColor(previous.Color);
                     Program.ListTasksAllPersonToSave.Tasks[i] = task;
+                    if (linksChanged || previous.DateStart != task.DateStart || previous.DateFinish != task.DateFinish)
+                        ValidateCardDependencies(task);
                     found = true;
                     break;
                 }
@@ -503,20 +780,29 @@ namespace time_schedule
             }
             return false;
         }
-        private void ChekTaskAfter(Task task)
+        /// <summary>Проверяет новый снимок и применяет единый расчёт зависимых дат без рекурсии.</summary>
+        /// <param name="task">Уже подготовленная корневая запись в актуальном снимке под блокировкой.</param>
+        private void ValidateCardDependencies(Task task)
         {
-            for (int i = 0; i < Program.ListTasksAllPersonToSave.Tasks.Count; i++)
+            var graph = TaskDependencyGraph.ForDateChange(Program.ListTasksAllPersonToSave.Tasks, task.Number);
+            var holidays = BatchSettings.ReadHolidays(Dals.TakeMainPathFile(Constants.TASKS_BIN));
+            if (task.Predecessors.Count != 0)
             {
-                if (Program.ListTasksAllPersonToSave.Tasks[i].TaskNumberAfter == task.Number)
-                {
-                    Program.ListTasksAllPersonToSave.Tasks[i].ChangeDatesAndCountDays(
-                        Task.GetDateFinish(task.DateFinish, 2),
-                        Program.ListTasksAllPersonToSave.Tasks[i].CountWorkingDays
-                        ); // Magic number 2 to do
-                    ChekTaskAfter(Program.ListTasksAllPersonToSave.Tasks[i]);
-                }
+                DateTime earliest = graph.EarliestStart(task, holidays);
+                if (task.DependencyMode == TaskDependencyMode.Unspecified ||
+                    task.DateStart < earliest || task.DependencyMode == TaskDependencyMode.Hard && task.DateStart != earliest)
+                    throw new InvalidDataException("Начало задачи не соответствует режиму связи. Допустимая дата: " + earliest.ToShortDateString());
+            }
+            foreach (TaskDependencyDateChange change in graph.Calculate(new[] { task.Number }, holidays))
+            {
+                if (!expectedTaskVersions.ContainsKey(change.Number))
+                    throw new TaskConflictException("Появилась новая зависимая задача. Откройте карточку заново.");
+                Task dependent = Program.ListTasksAllPersonToSave.Tasks.Single(t => t.Number == change.Number);
+                dependent.ApplyVerifiedDateRange(change.Start, change.Finish, change.WorkingDays);
             }
         }
+        /// <summary>Собирает значения карточки, сохраняя исходную длительность при неизменных датах.</summary>
+        /// <param name="numTask">Номер создаваемой или редактируемой задачи.</param>
         private Task GetTaskForCreateChange(long numTask)
         {
             TaskStatus taskStatus =
@@ -531,10 +817,12 @@ namespace time_schedule
                 tBxTaskName.Text,
                 cmBxPerson.Text,
                 numTask,
-                Convert.ToInt32(nUpDnPreviousTask.Value),
+                draftPredecessors.FirstOrDefault(),
                 dTmTaskDateStart.Value.Date,
                 dTmTaskDateFinish.Value.Date,
-                thisTask.CountDays,
+                editorOriginal != null && editorOriginal.DateStart == dTmTaskDateStart.Value.Date &&
+                    editorOriginal.DateFinish == dTmTaskDateFinish.Value.Date
+                    ? editorOriginal.CountDays : (dTmTaskDateFinish.Value.Date - dTmTaskDateStart.Value.Date).Days + 1,
                 Convert.ToInt32(nUpDnCounWorkDay.Value),
                 bTnColor.BackColor,
                 Convert.ToInt32(nUpDnPrioirity.Value)
@@ -545,15 +833,36 @@ namespace time_schedule
 
         }
 
+        /// <summary>Выбирает несколько предшественников из полного проекта, не изменяя глобально выбранную задачу.</summary>
         private void btnPreviousTask_Click(object sender, EventArgs e)
         {
-            fmSelectTask fmSelectTask = new fmSelectTask();
-            fmSelectTask.ShowDialog();
-            nUpDnPreviousTask.Value = Program.Task.Number;
-            tBxPreviousTask.Text = Program.Task.Name;
-            if (nUpDnPreviousTask.Value != 0)
+            try
             {
-                dTmTaskDateStart.Value = Task.GetDateFinish(Program.Task.DateFinish.Date, 2);
+                var snapshot = Program.ListTasksAllPersonToSave;
+                long self = editorOriginal?.Number ?? 0;
+                using (var dialog = new TaskPredecessorEditor(snapshot.Tasks, BatchSettings.Read(metadataProjectFile).Tree, new[] { self }, draftPredecessors))
+                {
+                    if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                    long[] selected = dialog.Numbers;
+                    if (selected.Length > 0 && !TryEarliestStart(selected, out _))
+                    {
+                        ThemedMessageBox.Show(this, "Начало после предшественников находится вне диапазона календаря.");
+                        return;
+                    }
+                    bool first = draftPredecessors.Length == 0;
+                    draftPredecessors = selected;
+                    if (selected.Length == 0) rBnDayStart.Checked = true;
+                    if (first || SelectedDependencyMode == TaskDependencyMode.Unspecified)
+                        dependencyMode.SelectedIndex = 1;
+                    RefreshPredecessors();
+                    UpdateDependencyControls(true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException || ex is ArgumentException || ex is InvalidOperationException ||
+                ex is UnauthorizedAccessException || ex is System.Runtime.Serialization.SerializationException)
+            {
+                System.Diagnostics.Trace.WriteLine("TimeSchedule predecessors: " + ex);
+                ThemedMessageBox.Show(this, "Не удалось выбрать предшественников: " + ex.Message);
             }
         }
 
@@ -588,88 +897,67 @@ namespace time_schedule
                 cmBxPerson.Text = fmAddPerson.GetPersonName();
         }
 
+        /// <summary>Обновляет календарь после независимой публикации справочника даже при отмене карточки.</summary>
         private void fmAddTask_FormClosed(object sender, FormClosedEventArgs e)
         {
-
+            if (catalogWasChanged && !Maintenance.ShutdownRequested)
+                Program.fmMain.LoadRefreshForm(Statuses.ProgressBar.Use);
         }
 
+        /// <summary>Копирует задачу в выбранный проект через штатную согласованную публикацию.</summary>
         private void btnCopyAnotherMainPath_Click(object sender, EventArgs e)
         {
-            fmMainPathChoise fmMainPathCopy = new fmMainPathChoise();
-            fmMainPathCopy.ShowDialog();
-            if (fmMainPathCopy.SetTBxAddress().Text == "" ||
-                fmMainPathCopy.SetTBxAddress().Text == null ||
-                fmMainPathCopy.ChoiceIsMade == ChoiceIsMade.no)
+            string folderName;
+            using (var dialog = new fmMainPathChoise())
             {
-                return;
+                dialog.ShowDialog(this);
+                folderName = dialog.SetTBxAddress().Text;
+                if (string.IsNullOrWhiteSpace(folderName) || dialog.ChoiceIsMade == ChoiceIsMade.no) return;
             }
-            string folderName = fmMainPathCopy.SetTBxAddress().Text;
-            //string targetFolderName = "Проект";
+            if (IsTBxTaskNameEmpty()) return;
             try
             {
-                Task task = new Task();
-                ListTasks listTasks = new ListTasks();
-                string textForError = "Не удалось записать задачу в файл проекта.";
-                if (File.Exists(folderName + "\\" + Constants.TASKS_BIN))
-                {
-                    listTasks = Dals.binReadFileToObject(listTasks, folderName + "\\" + Constants.TASKS_BIN);
-                }
-                else
-                {
-                    listTasks.SetTasksFromList(Dals.ReadListFromFile(folderName + "\\" + Constants.TASKS, textForError));
-                }
-                textForError = "Не создано ни одного исполнителя.";
-                task = GetTaskForCreateChange(listTasks.GetNextNumForTask());
-                task.SetTreeProject(TreeProjects);
-                ListPersons listPersons = new ListPersons();
-                if (File.Exists(folderName + "\\" + Constants.TASKS_BIN))
-                {
-                    listPersons = Dals.binReadFileToObject(listPersons, folderName + "\\" + Constants.PERSONS_BIN);
-                }
-                else
-                {
-                    listPersons.SetPersonsFromList(
-                        Dals.ReadListFromFile(folderName + "\\" + Constants.PERSONS, textForError),
-                        listTasks.Tasks);
-                }
-                string personFamaly = "Нераспределено";
-                bool isPersonHas = false;
-                foreach (Person person in listPersons.Persons)
-                {
-                    if (person.PersonFamaly == personFamaly)
-                    {
-                        isPersonHas = true;
-                        break;
-                    }
-                }
-                if (!isPersonHas)
-                {
-                    Person person = new Person(personFamaly);
-                    listPersons.Persons.Add(person);
-                }
-                foreach (Person person in listPersons.Persons)
-                {
-                    if (person.PersonFamaly == task.PersonFamaly)
-                    {
-                        personFamaly = task.PersonFamaly;
-                        break;
-                    }
-                }
-                Dals.binWriteObjectToFile(
-                    listPersons,
-                    folderName + "\\" + Constants.PERSONS_BIN);
-                task.SetPersonFamaly(personFamaly);
-                const int NUBER_AFTER_FOR_COPY = 0;
-                task.SetTaskNumberAfter(NUBER_AFTER_FOR_COPY);
-                listTasks.AddTask(task);
-                Dals.binWriteObjectToFile(listTasks, folderName + "\\" + Constants.TASKS_BIN);
+                if (!Directory.Exists(folderName))
+                    throw new DirectoryNotFoundException("Папка выбранного проекта не найдена.");
+                Task draft = GetTaskForCreateChange(0);
+                ApplyMetadataEditor(draft);
+                draft.SetPredecessors(Array.Empty<long>(), TaskDependencyMode.Unspecified);
+                draft.SetTreeProject(TreeProjects);
+                string target = Path.Combine(Path.GetFullPath(folderName), Constants.TASKS_BIN);
+                TaskStore.UpdatePersonsAndTasks(target, (people, tasks) => AppendCopiedTask(draft, people, tasks),
+                    new Dictionary<long, string>(), null, publishPersonsOnlyIfAdded: true);
                 ThemedMessageBox.Show("Задача успешно скопирована.");
                 Program.fmMain.LoadRefreshForm(Statuses.ProgressBar.Use);
             }
-            catch
+            catch (BatchPublicationException ex)
             {
-                ThemedMessageBox.Show("Не удалось произвести запись в файл: " + folderName + "\\" + Constants.TASKS);
+                System.Diagnostics.Trace.WriteLine("TimeSchedule copy task: " + ex);
+                ThemedMessageBox.Show("Результат копирования: " + ex.Message);
             }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException ||
+                ex is InvalidOperationException || ex is ArgumentException ||
+                ex is System.Runtime.Serialization.SerializationException)
+            {
+                System.Diagnostics.Trace.WriteLine("TimeSchedule copy task: " + ex);
+                ThemedMessageBox.Show("Не удалось скопировать задачу: " + ex.Message);
+            }
+        }
+
+        /// <summary>Добавляет независимую копию без межпроектных ссылок и без идентификатора исходной задачи.</summary>
+        private static void AppendCopiedTask(Task draft, ListPersons people, ListTasks tasks)
+        {
+            const string fallback = "Нераспределено";
+            if (!people.Persons.Any(p => p.PersonFamaly == fallback))
+                people.AddPerson(new Person(fallback));
+            string person = people.Persons.Any(p => p.PersonFamaly == draft.PersonFamaly) ? draft.PersonFamaly : fallback;
+            long number = tasks.GetNextNumForTask();
+            if (number <= 0 || number > BatchTaskCreation.MaxEditorNumber)
+                throw new InvalidDataException("Не удалось выделить допустимый номер задачи.");
+            var copy = new Task(draft.Status, draft.Name, person, number, 0,
+                draft.DateStart, draft.DateFinish, draft.CountDays, draft.CountWorkingDays, draft.Color, draft.Priority);
+            copy.CopyMetadataFrom(draft, false);
+            copy.SetTreeProject(draft.GetTreeProjects());
+            tasks.AddTask(copy);
         }
 
         /// <summary>Выбирает проекты; массовый черновик не записывает общее дерево до подтверждения.</summary>

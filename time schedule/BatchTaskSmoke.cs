@@ -137,6 +137,121 @@ namespace time_schedule
             TestExcelProfiles(folder);
             TestScopedOperations(file);
             TestRemovedPreview(file);
+            TestMetadataExcel(Path.Combine(folder, "metadata-roundtrip"));
+        }
+
+        /// <summary>Проверяет перенос двух связей, режима и метаданных по явно назначенным колонкам Excel.</summary>
+        /// <param name="folder">Отдельный тестовый каталог, не изменяющий исходный сценарий.</param>
+        private static void TestMetadataExcel(string folder)
+        {
+            Directory.CreateDirectory(folder);
+            string file = Path.Combine(folder, Constants.TASKS_BIN);
+            var specs = Specs().ToList();
+            specs.Add(new BatchTaskSpec { Id = 3, Name = "Вторая ветвь", Person = "Новый",
+                Start = new DateTime(2026, 12, 4), Finish = new DateTime(2026, 12, 4), WorkingDays = 1 });
+            specs[0].PredecessorIds = new long[] { 1, 3 };
+            specs[0].Mode = TaskDependencyMode.Soft;
+            specs[0].Tags = new[] { "А; Б", "Основной" };
+            specs[0].Comment = "Запись 1\nЗапись 2";
+            Assert(TaskMetadata.ExcelTagText(new[] { "Первый", "Второй" }) == "Первый; Второй",
+                "Excel: разделитель тегов");
+            var quotedTags = new[] { "А; Б", "Тег \"в кавычках\"", "Основной" };
+            Assert(TaskMetadata.TagsFromExcel(TaskMetadata.ExcelTagText(quotedTags)).SequenceEqual(quotedTags),
+                "Excel: обратимость составных тегов и кавычек");
+            Assert(TaskMetadata.TagsFromExcel("А; Б\nОсновной").SequenceEqual(specs[0].Tags) &&
+                TaskMetadata.TagsFromExcel("А; Б", true).SequenceEqual(new[] { "А; Б" }), "Excel: прежний построчный формат");
+            var batch = BatchTaskCreation.Prepare(file, specs);
+            Assert(batch.IsValid, "Метаданные: корректный пакет с двумя предшественниками");
+            var result = BatchTaskCreation.Commit(batch);
+            Assert(result.Status == BatchPublicationStatus.Published, "Метаданные: публикация пакета");
+            var tasks = TaskStore.Read(file);
+            var child = tasks.Tasks.Single(t => t.Name == "Вторая");
+            Assert(child.Predecessors.SequenceEqual(new[] { result.Numbers[1], result.Numbers[3] }) &&
+                child.Tags.SequenceEqual(specs[0].Tags) && child.Comment == specs[0].Comment, "Метаданные: перечитанный граф");
+            string missing = Path.Combine(folder, "missing.xlsm"), output = Path.Combine(folder, "metadata.xlsm");
+            var mapping = ExcelMapping.Standard(true);
+            mapping.Id = "metadata"; mapping.Sheet = "Задачи"; mapping.CreateWithoutTemplate = true;
+            Assert(mapping.Columns.Count == 12 && mapping.Columns.Single(c => c.Column == 6).Field == TaskField.PreviousList,
+                "Excel: единый столбец всех предшественников в стандарте");
+            var plan = ExcelTaskExport.Preview(missing, output, mapping, tasks.Tasks.Count, 0);
+            ExcelTaskExport.Write(output, missing, tasks, false, plan);
+            mapping.Export = false;
+            mapping.Columns.RemoveAll(c => c.Field == TaskField.RecentDateChanges);
+            var importedRows = ExcelTaskImport.Read(output, 0, CancellationToken.None, mapping).Rows;
+            var raw = importedRows.Single(r => r.Values[1] == child.Name);
+            Assert(raw.Values[(int)TaskField.Tags] == "\"А; Б\"; Основной", "Excel: физический разделитель в пользовательском экспорте");
+            var rows = importedRows.Select(TaskTableRow.FromExcel).ToList();
+            var row = rows.Single(r => r.Input[1] == child.Name);
+            Assert(row.ImportAllPredecessors && TaskMetadata.ParsePredecessors(row.Input[6]).SequenceEqual(child.Predecessors) &&
+                TaskMetadata.TagsFromText(row.Input[11]).SequenceEqual(child.Tags) && row.Input[12] == child.Comment &&
+                TaskMetadata.ParseDependency(row.Input[13]) == child.DependencyMode, "Метаданные: Excel без потерь");
+            string standardOutput = Path.Combine(folder, "metadata-standard.xlsm");
+            ExcelTaskExport.Write(standardOutput, missing, tasks, false);
+            var standardRaw = ExcelTaskImport.Read(standardOutput, 0, CancellationToken.None).Rows.Single(r => r.Values[1] == child.Name);
+            Assert(standardRaw.Values[(int)TaskField.Tags] == raw.Values[(int)TaskField.Tags],
+                "Excel: физический разделитель в стандартном экспорте");
+            var standardRow = TaskTableRow.FromExcel(standardRaw);
+            Assert(standardRow.ImportAllPredecessors && standardRow.Input[6] == row.Input[6] &&
+                standardRow.Input[11] == row.Input[11] && standardRow.Input[12] == row.Input[12] && standardRow.Input[13] == row.Input[13],
+                "Excel: стандартный экспорт и чтение всех метаданных");
+            TestLegacyTagWorkbook(standardOutput, folder, standardRaw, child);
+            // Имитация старой книги, где I–K заняты служебными данными.
+            using (var book = SpreadsheetDocument.Open(standardOutput, true))
+            {
+                var sheet = book.WorkbookPart.WorksheetParts.First();
+                var headers = sheet.Worksheet.Descendants<XL.Cell>().Where(c => new[] { "I1", "J1", "K1" }.Contains(c.CellReference.Value));
+                foreach (var header in headers) header.InlineString = new XL.InlineString(new XL.Text("Служебное поле " + header.CellReference.Value));
+                sheet.Worksheet.Save();
+            }
+            string revision = TaskStore.StrictRevision(standardOutput), shiftedOutput = Path.Combine(folder, "metadata-shifted.xlsm");
+            var standardPlan = ExcelTaskExport.Preview(standardOutput, shiftedOutput, ExcelMapping.Standard(true), tasks.Tasks.Count, 0);
+            Assert(standardPlan.Mapping.Columns.Where(c => c.Field == TaskField.Tags || c.Field == TaskField.Comment || c.Field == TaskField.Dependency)
+                .Select(c => c.Column).SequenceEqual(new[] { 12, 13, 14 }), "Excel: занятые служебные столбцы обходятся");
+            ExcelTaskExport.Write(shiftedOutput, standardOutput, tasks, false, standardPlan);
+            Assert(TaskStore.StrictRevision(standardOutput) == revision, "Excel: исходная книга со служебными полями не изменена");
+            using (var book = SpreadsheetDocument.Open(shiftedOutput, false))
+            {
+                var cells = book.WorkbookPart.WorksheetParts.First().Worksheet.Descendants<XL.Cell>();
+                Assert(cells.Single(c => c.CellReference.Value == "I1").InlineString.InnerText == "Служебное поле I1",
+                    "Excel: служебные данные не затёрты");
+            }
+            var shiftedRow = ExcelTaskImport.Read(shiftedOutput, 0, CancellationToken.None).Rows.Select(TaskTableRow.FromExcel)
+                .Single(r => r.Input[1] == child.Name);
+            Assert(shiftedRow.Input[6] == row.Input[6] && shiftedRow.Input[11] == row.Input[11],
+                "Excel: импорт находит смещённые метаданные по заголовку");
+
+            var settings = BatchSettings.Read(file);
+            var snapshot = TaskStore.ReadProject(file, out ListPersons people);
+            var prepared = TaskTableBatch.Prepare(file, rows, true, snapshot, people, settings, System.Drawing.Color.Gray);
+            Assert(prepared.Valid && prepared.Changes.Single(c => c.Number == child.Number).Desired.Predecessors.SequenceEqual(child.Predecessors),
+                "Метаданные: обратный импорт сохраняет обе связи");
+
+        }
+
+        /// <summary>Проверяет чтение прежней стандартной книги, в которой одиночный составной тег не имел кавычек.</summary>
+        /// <param name="source">Стандартная книга, подготовленная текущим экспортом.</param>
+        /// <param name="folder">Изолированный каталог уже существующего испытания.</param>
+        /// <param name="row">Физический адрес ячейки тегов.</param>
+        /// <param name="child">Задача, по которой проверяется чтение.</param>
+        private static void TestLegacyTagWorkbook(string source, string folder, ExcelImportRow row, Task child)
+        {
+            string legacy = Path.Combine(folder, "metadata-legacy-tags.xlsm");
+            File.Copy(source, legacy, true);
+            using (var book = SpreadsheetDocument.Open(legacy, true))
+            {
+                var sheet = book.WorkbookPart.WorksheetParts.First();
+                string address = row.Addresses[(int)TaskField.Tags];
+                string headerAddress = address.TrimEnd("0123456789".ToCharArray()) + "1";
+                var header = sheet.Worksheet.Descendants<XL.Cell>().Single(c => c.CellReference.Value == headerAddress);
+                header.InlineString = new XL.InlineString(new XL.Text(ExcelMapping.LegacyTagHeader));
+                var cell = sheet.Worksheet.Descendants<XL.Cell>().Single(c => c.CellReference.Value == address);
+                cell.InlineString = new XL.InlineString(new XL.Text("А; Б"));
+                sheet.Worksheet.Save();
+            }
+            var restored = ExcelTaskImport.Read(legacy, 0, CancellationToken.None).Rows.Select(TaskTableRow.FromExcel)
+                .Single(r => r.Input[1] == child.Name);
+            Assert(TaskMetadata.TagsFromText(restored.Input[(int)TaskField.Tags]).SequenceEqual(new[] { "А; Б" }),
+                "Excel: прежний заголовок и одиночный составной тег");
         }
 
         /// <summary>Проверяет диагностику исключённых строк, точный пакет видимых задач и защиту скрытых зависимостей.</summary>
@@ -515,6 +630,8 @@ namespace time_schedule
         private static ExcelMapping MakeMapping(bool export)
         {
             var profile = ExcelMapping.Standard(export);
+            profile.Columns.RemoveAll(c => c.Column >= 8);
+            profile.Columns.Single(c => c.Field == TaskField.PreviousList).Field = TaskField.Previous;
             profile.Id = Guid.NewGuid().ToString("N"); profile.Name = "Тестовая раскладка"; profile.Sheet = "План";
             profile.FirstRow = 5; profile.HeaderRow = 3;
             int[] columns = { 5, 26, 3, 10, 7, 0, 4, 8 };
@@ -592,6 +709,14 @@ namespace time_schedule
             ExcelMappingStore.Delete(renamed, path);
             Assert(ExcelMappingStore.Load(path).Last(false).IsStandard &&
                 ExcelMappingStore.Load(path).Last(true).Id == export.Id, "Excel: удаление не меняет другой режим");
+            var standardExport = ExcelMapping.Standard(true);
+            standardExport.Sheet = null; standardExport.SheetNumber = 4; standardExport.CreateWithoutTemplate = true;
+            ExcelMappingStore.Remember(standardExport, path);
+            store = ExcelMappingStore.Load(path);
+            Assert(store.Last(true).IsStandard && store.Last(true).SheetNumber == 4 &&
+                store.Last(true).CreateWithoutTemplate, "Excel: последний стандартный экспорт сохраняет настройки");
+            ExcelMappingStore.Remember(export, path);
+            Assert(ExcelMappingStore.Load(path).Last(true).Id == export.Id, "Excel: возвращается последний пользовательский профиль");
             File.WriteAllText(path, "повреждённый JSON", new System.Text.UTF8Encoding(false));
             store = ExcelMappingStore.Load(path);
             Assert(store.Last(false).IsStandard && store.Last(true).IsStandard && store.Warning != null,

@@ -343,6 +343,32 @@ namespace time_schedule
     {
         public List<Task> Tasks
         { get; private set; } = new List<Task>();
+        /// <summary>Независимый справочник тегов текущего проекта, в том числе ещё не назначенных задачам.</summary>
+        [System.Runtime.Serialization.OptionalField]
+        private string[] tagCatalog;
+        /// <summary>Канонические названия тегов с сохранением первого написания.</summary>
+        internal IReadOnlyList<string> TagCatalog => tagCatalog ?? Array.Empty<string>();
+        /// <summary>Объединяет справочник с назначенными тегами, не удаляя неиспользуемые значения.</summary>
+        /// <param name="tags">Дополнительные значения опубликованного справочника.</param>
+        internal void MergeTagCatalog(IEnumerable<string> tags)
+        {
+            tagCatalog = TaskMetadata.NormalizeTags(TagCatalog.Concat(tags ?? Enumerable.Empty<string>())
+                .Concat(Tasks.SelectMany(t => t.Tags)));
+        }
+        /// <summary>Признак явной правки справочника в текущей транзакции; не сериализуется.</summary>
+        [NonSerialized] internal bool TagCatalogEdited;
+
+        /// <summary>Заменяет или удаляет запись справочника вместе со всеми назначениями, сохраняя порядок.</summary>
+        /// <param name="oldTag">Имя существующего тега.</param>
+        /// <param name="newTag">Новое имя; null означает удаление.</param>
+        internal void ChangeCatalogTag(string oldTag, string newTag)
+        {
+            foreach (var task in Tasks.Where(t => t.Tags.Contains(oldTag, StringComparer.OrdinalIgnoreCase)))
+                task.SetTags(TaskMetadata.ReplaceTag(task.Tags, oldTag, newTag));
+            tagCatalog = TaskMetadata.ReplaceTag(TagCatalog, oldTag, newTag);
+            TagCatalogEdited = true;
+        }
+
         public void SetTasks(List<Task> tasks)
         {
             Tasks = tasks.GetRange(0, tasks.Count);
@@ -600,7 +626,95 @@ namespace time_schedule
         public string Name { get; private set; }
         public long Number { get; private set; }
         public string PersonFamaly { get; private set; }
+        /// <summary>Прежний номер первой связи; сохраняется в BinaryFormatter-контракте старых проектов.</summary>
         public long TaskNumberAfter { get; private set; }
+        /// <summary>Дополнительные данные TS-11; отсутствие поля допустимо при чтении Tasks.bin старой версии.</summary>
+        [System.Runtime.Serialization.OptionalField]
+        private TaskMetadata metadata;
+
+        /// <summary>Стабильный идентификатор экземпляра задачи после публикации в хранилище.</summary>
+        internal Guid PersistentId => metadata?.Id ?? Guid.Empty;
+
+        /// <summary>Упорядоченные теги; первый является основным.</summary>
+        internal IReadOnlyList<string> Tags => metadata?.Tags ?? Array.Empty<string>();
+
+        /// <summary>Единый редактируемый комментарий, независимо от наименования.</summary>
+        internal string Comment => metadata?.Comment ?? string.Empty;
+
+        /// <summary>Полный список предшественников с восстановлением старой одиночной связи.</summary>
+        internal IReadOnlyList<long> Predecessors => metadata?.Predecessors ??
+            (TaskNumberAfter == 0 ? Array.Empty<long>() : new[] { TaskNumberAfter });
+
+        /// <summary>Режим привязки; старые связи до классификации имеют значение Unspecified.</summary>
+        internal TaskDependencyMode DependencyMode => metadata?.Mode ?? TaskDependencyMode.Unspecified;
+
+        /// <summary>Инициализирует дополнительные данные без изменения прежних полей.</summary>
+        private TaskMetadata Metadata()
+        {
+            if (metadata == null)
+                metadata = new TaskMetadata { Predecessors = TaskNumberAfter == 0 ? Array.Empty<long>() : new[] { TaskNumberAfter } };
+            return metadata;
+        }
+
+        /// <summary>Назначает идентификатор при первой публикации, не заменяя существующий.</summary>
+        internal void EnsurePersistentId()
+        {
+            if (PersistentId == Guid.Empty) Metadata().Id = Guid.NewGuid();
+        }
+
+        /// <summary>Восстанавливает идентификатор из опубликованной записи.</summary>
+        internal void SetPersistentId(Guid id)
+        {
+            if (id == Guid.Empty) throw new ArgumentException("Пустой идентификатор задачи.", nameof(id));
+            Metadata().Id = id;
+        }
+
+        /// <summary>Сохраняет уникальные теги в порядке, определённом пользователем.</summary>
+        internal void SetTags(IEnumerable<string> tags) => Metadata().Tags = TaskMetadata.NormalizeTags(tags);
+
+        /// <summary>Сохраняет комментарий целиком; null равнозначен пустому тексту.</summary>
+        internal void SetComment(string comment) => Metadata().Comment = comment ?? string.Empty;
+
+        /// <summary>Устанавливает полный набор связей и общий режим; не пересчитывает даты.</summary>
+        internal void SetPredecessors(IEnumerable<long> predecessors, TaskDependencyMode mode)
+        {
+            long[] values = predecessors == null ? Array.Empty<long>() : predecessors.ToArray();
+            if (!Enum.IsDefined(typeof(TaskDependencyMode), mode) || values.Any(n => n <= 0 || n == Number) ||
+                values.Distinct().Count() != values.Length)
+                throw new ArgumentException("Некорректный список предшественников или режим.");
+            Metadata().Predecessors = values;
+            Metadata().Mode = values.Length == 0 ? TaskDependencyMode.Unspecified : mode;
+            TaskNumberAfter = values.FirstOrDefault();
+        }
+
+        /// <summary>Восстанавливает метаданные записи, сохраняя диагностируемую старую некорректную связь.</summary>
+        internal void RestoreMetadata(Guid id, string[] tags, string comment, long[] predecessors, TaskDependencyMode mode)
+        {
+            if (id == Guid.Empty || !Enum.IsDefined(typeof(TaskDependencyMode), mode) ||
+                predecessors == null || predecessors.FirstOrDefault() != TaskNumberAfter ||
+                predecessors.Distinct().Count() != predecessors.Length ||
+                mode != TaskDependencyMode.Unspecified && predecessors.Length == 0)
+                throw new System.IO.InvalidDataException("Некорректные метаданные задачи № " + Number);
+            if (!TaskMetadata.NormalizeTags(tags).SequenceEqual(tags))
+                throw new System.IO.InvalidDataException("Некорректные теги задачи № " + Number);
+            metadata = new TaskMetadata { Id = id, Tags = tags, Comment = comment,
+                Predecessors = predecessors, Mode = mode };
+        }
+
+        /// <summary>Устанавливает классификацию старой связи, сохраняя даже некорректную исходную ссылку.</summary>
+        internal void ClassifyLegacyDependency(TaskDependencyMode mode) => Metadata().Mode = mode;
+
+        /// <summary>Копирует свойства задачи; при создании независимой копии не наследует её идентификатор.</summary>
+        internal void CopyMetadataFrom(Task source, bool preserveIdentity)
+        {
+            if (source == null) throw new ArgumentNullException(nameof(source));
+            metadata = new TaskMetadata {
+                Id = preserveIdentity ? source.PersistentId : Guid.Empty,
+                Tags = source.Tags.ToArray(), Comment = source.Comment,
+                Predecessors = source.Predecessors.ToArray(), Mode = source.DependencyMode
+            };
+            TaskNumberAfter = metadata.Predecessors.FirstOrDefault();
+        }
         public DateTime DateStart { get; private set; }
         public DateTime DateFinish { get; private set; }
         public long CountDays { get; private set; }
@@ -776,13 +890,17 @@ namespace time_schedule
             Number = listTask.Tasks.Count;
         }
 
-        public void SetTaskNumberAfter(Task task)
+        /// <summary>Штатный одиночный выбор предшественника; полный редактор использует SetPredecessors.</summary>
+        public void SetTaskNumberAfter(Task task) => SetSinglePredecessor(task.Number);
+
+        /// <summary>Штатный одиночный выбор предшественника по номеру.</summary>
+        public void SetTaskNumberAfter(int number) => SetSinglePredecessor(number);
+
+        /// <summary>Не сокращает список при повторной установке уже выбранного первого номера.</summary>
+        private void SetSinglePredecessor(long number)
         {
-            TaskNumberAfter = task.Number;
-        }
-        public void SetTaskNumberAfter(int number)
-        {
-            TaskNumberAfter = number;
+            if (number == TaskNumberAfter) return;
+            SetPredecessors(number == 0 ? Array.Empty<long>() : new[] { number }, TaskDependencyMode.Unspecified);
         }
 
         public void SetDateStart(DateTime dateStart)
@@ -1112,7 +1230,7 @@ namespace time_schedule
                 Task.PlaceInSynchTask == 0 && locationY > 0,
                 IsRightWeekSeparator(segmentIndex),
                 IsWeekSplit(segmentIndex - 1), IsWeekSplit(segmentIndex));
-            button.Text = Task.Name;
+            button.Text = CalendarCanvas.TaskCaption(Task);
             button.BackColor = ThemeVisuals.TaskDisplayColor(Task.Color);
             button.ForeColor = ThemeVisuals.TaskTextColor(Task);
             button.FlatStyle = FlatStyle.Flat;
@@ -1209,7 +1327,8 @@ namespace time_schedule
                             return;
                         }
                     }
-                    Result resultOfSaving = Program.SaveProgramData(ChangeTaskes, expected);
+                    Result resultOfSaving = Program.SaveProgramData(ChangeTaskes, expected,
+                        new DateJournalIntent { Source = DateJournalSource.Move, Roots = new[] { Task.Number } });
                     if (resultOfSaving == Result.Sucess)
                     {
                         Program.fmMain.ShowProgressbarAndMakeRefresh();
@@ -1233,7 +1352,7 @@ namespace time_schedule
                         Task targetTask = GetTaskInNewListTasks(new Task());
                         GhengePersonDatetimeInTask(PDT, targetTask);
                         StatusToChangeDateAfter status = dependencyDecision;
-                        ChekAndChangeTaskAfter(targetTask, ref status);
+                        ChekAndChangeTaskAfter(targetTask, ref status, expected);
                     }
                 }
             }
@@ -1246,7 +1365,14 @@ namespace time_schedule
             DateTime newDateStartTask = PDT.Item2;
             TargetTask.SetPersonFamaly(PDT.Item1.Person.PersonFamaly);
             TargetTask.ChangeDatesAndCountDays(PDT.Item2.Date, Task.CountWorkingDays);
-            TargetTask.SetTaskNumberAfter(0);
+            var graph = TaskDependencyGraph.ForDateChange(Program.ListTasksAllPersonToSave.Tasks, TargetTask.Number);
+            if (TargetTask.Predecessors.Count > 0)
+            {
+                DateTime earliest = graph.EarliestStart(TargetTask, BatchSettings.ReadHolidays(Dals.TakeMainPathFile(Constants.TASKS_BIN)));
+                if (TargetTask.DependencyMode == TaskDependencyMode.Unspecified || TargetTask.DateStart < earliest ||
+                    TargetTask.DependencyMode == TaskDependencyMode.Hard && TargetTask.DateStart != earliest)
+                    throw new System.IO.InvalidDataException("Начало не соответствует выбранному режиму связи.");
+            }
         }
 
         /// <summary>Находит переносимую задачу в свежем списке или сообщает о конфликте.</summary>
@@ -1271,7 +1397,7 @@ namespace time_schedule
             {
                 dialog.SetLable("К задаче привязаны другие задачи. Что сделать?");
                 dialog.AddRaioButton("Изменить даты всех связанныхы задач");
-                dialog.AddRaioButton("Разорвать связи с задачами");
+                dialog.AddRaioButton("Разорвать связи только с перемещаемой задачей (сохранить остальные связи и даты)");
                 dialog.ShowDialog();
                 if (dialog.WasClickInfrmWithRadioButton != WasClickInfrmWithRadioButton.Ok)
                     return StatusToChangeDateAfter.Cancel;
@@ -1281,24 +1407,32 @@ namespace time_schedule
         }
 
         /// <summary>Изменяет только те зависимые задачи, версии которых вошли в подтверждённый снимок.</summary>
-        private void ChekAndChangeTaskAfter(Task task, ref StatusToChangeDateAfter statusToChangeDateAfter)
+        private void ChekAndChangeTaskAfter(Task task, ref StatusToChangeDateAfter statusToChangeDateAfter,
+            IDictionary<long, string> expected)
         {
-            for (int i = 0; i < Program.ListTasksAllPersonToSave.Tasks.Count; i++)
+            var tasks = Program.ListTasksAllPersonToSave.Tasks;
+            var graph = TaskDependencyGraph.ForDateChange(tasks, task.Number);
+            var affected = graph.Affected(new[] { task.Number });
+            if (affected.Any(t => !expected.ContainsKey(t.Number)))
+                throw new TaskConflictException("Появились новые зависимые задачи. Повторите перенос после обновления календаря.");
+            var holidays = BatchSettings.ReadHolidays(Dals.TakeMainPathFile(Constants.TASKS_BIN));
+            if (statusToChangeDateAfter == StatusToChangeDateAfter.Change)
             {
-                if (Program.ListTasksAllPersonToSave.Tasks[i].TaskNumberAfter != task.Number)
-                    continue;
-                if (statusToChangeDateAfter == StatusToChangeDateAfter.Undefined)
-                    throw new TaskConflictException("Появились новые зависимые задачи. Повторите перенос после обновления календаря.");
-                if (statusToChangeDateAfter == StatusToChangeDateAfter.Change)
+                foreach (var date in graph.Calculate(new[] { task.Number }, holidays))
+                    tasks.Single(t => t.Number == date.Number).ApplyVerifiedDateRange(date.Start, date.Finish, date.WorkingDays);
+            }
+            else if (statusToChangeDateAfter == StatusToChangeDateAfter.NotChange)
+            {
+                var byNumber = tasks.ToDictionary(t => t.Number);
+                foreach (Task dependent in affected.Where(t => t.Predecessors.Contains(task.Number)))
                 {
-                    Program.ListTasksAllPersonToSave.Tasks[i].ChangeDatesAndCountDays(
-                        Task.GetDateFinish(task.DateFinish, 2),
-                        Program.ListTasksAllPersonToSave.Tasks[i].CountWorkingDays
-                        ); // Magic number 2 to do
-                    ChekAndChangeTaskAfter(Program.ListTasksAllPersonToSave.Tasks[i], ref statusToChangeDateAfter);
+                    long[] remaining = dependent.Predecessors.Where(n => n != task.Number).ToArray();
+                    var mode = dependent.DependencyMode;
+                    if (remaining.Length > 0 && mode == TaskDependencyMode.Hard &&
+                        dependent.DateStart > TaskMetadata.FirstWorkingAfter(remaining.Max(n => byNumber[n].DateFinish), holidays))
+                        mode = TaskDependencyMode.Soft;
+                    dependent.SetPredecessors(remaining, mode);
                 }
-                if (statusToChangeDateAfter == StatusToChangeDateAfter.NotChange)
-                    Program.ListTasksAllPersonToSave.Tasks[i].SetTaskNumberAfter(0);
             }
         }
 

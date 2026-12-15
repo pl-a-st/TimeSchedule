@@ -351,29 +351,31 @@ namespace time_schedule
                 var candidate = project || dateEdit ? plan.Select(r => r.Copy()).ToList() : template.Tasks.Select(t => new TemplatePlanRow { Task = t.Copy() }).ToList();
                 var targets = candidate.Where(r => ids.Contains(r.Task.Id)).ToArray();
                 TaskDateMode mode = TaskDateMode.KeepDays;
-                string value = source == null ? ReadValue(rows, field, out mode) : TemplateTable.Text(source, field);
+                string value = source == null ? ReadValue(rows, field, out mode) : field == TemplateField.Tags
+                    ? TaskMetadata.TagText(source.Task.Tags) : TemplateTable.Text(source, field);
                 if (value == null) return;
                 foreach (var row in targets) ApplyValue(row, field, value, candidate, mode);
                 if (project)
                 {
                     foreach (var r in candidate) { r.Task.Placement = TemplatePlacement.Automatic; r.Task.Offset = 0; }
-                    if (field == TemplateField.Previous)
+                    if (field == TemplateField.Previous || field == TemplateField.Dependency)
                     {
                         TemplateSchedule.Order(candidate.Select(r => r.Task).ToList());
                         var byId = candidate.ToDictionary(r => r.Task.Id);
                         foreach (var r in targets.Where(r => r.Task.Previous.Count > 0))
                         {
-                            r.Start = BatchTaskCreation.EarliestSuccessor(r.Task.Previous.Max(id => byId[id].Finish), settings.Holidays);
+                            DateTime earliest = TaskMetadata.FirstWorkingAfter(r.Task.Previous.Max(id => byId[id].Finish), settings.Holidays);
+                            if (r.Task.Mode != TaskDependencyMode.Soft || r.Start < earliest) r.Start = earliest;
                             r.Finish = TemplateSchedule.Shift(r.Start, r.Task.Days - 1, settings);
                         }
                     }
                     if (dateEdit || field == TemplateField.Offset)
                         TemplateSchedule.ReflowDateEdits(candidate, targets.Select(r => r.Task.Id), plan, Direction, AnchorDate, settings, allowBackward: true);
-                    else if (field == TemplateField.Days || field == TemplateField.Previous)
+                    else if (field == TemplateField.Days || field == TemplateField.Previous || field == TemplateField.Dependency)
                         TemplateSchedule.Cascade(candidate, targets.Select(r => r.Task.Id), settings);
                     else TemplateSchedule.Order(candidate.Select(r => r.Task).ToList());
                     TemplateSchedule.CheckEditedDates(candidate, settings);
-                    if ((dateEdit || field == TemplateField.Offset || field == TemplateField.Days || field == TemplateField.Previous) &&
+                    if ((dateEdit || field == TemplateField.Offset || field == TemplateField.Days || field == TemplateField.Previous || field == TemplateField.Dependency) &&
                         !ConfirmCascade(candidate, ids)) return;
                     oppositeDate = null;
                     plan = candidate; SyncGraph(); RefreshDraft();
@@ -416,6 +418,22 @@ namespace time_schedule
             var row = rows[0]; int count = rows.Length;
             mode = TaskDateMode.KeepDays;
             string initial = TemplateTable.Text(row, field);
+            if (field == TemplateField.Tags)
+            {
+                using (var dialog = new TaskTagsEditor(taskFile, row.Task.Tags, true))
+                    return dialog.ShowDialog(this) == DialogResult.OK ? TaskMetadata.TagText(dialog.Tags) : null;
+            }
+            if (field == TemplateField.Comment)
+            {
+                using (var dialog = new TaskCommentEditor(row.Task.Comment, true))
+                    return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Comment : null;
+            }
+            if (field == TemplateField.Dependency)
+            {
+                if (rows.Any(r => r.Task.Previous.Count == 0)) throw new InvalidDataException("Сначала выберите предшественников.");
+                using (var dialog = new TaskCellEditor("Режим связи", TaskField.Dependency, initial, initial, Array.Empty<string>(), count))
+                    return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Value : null;
+            }
             if (field == TemplateField.Color)
             {
                 using (var dialog = new TaskColorPaletteForm(Color.FromArgb(row.Task.Argb)))
@@ -446,9 +464,13 @@ namespace time_schedule
         /// <param name="row">Строка, для которой редактируется дата.</param>
         private string DateEditHint(TemplateTableRow row)
         {
-            string linkHint = row.Task.Previous.Count > 0 ? " Начало — следующий рабочий день после последнего предшественника; пауза запрещена." : "";
+            string linkHint = row.Task.Previous.Count == 0 ? "" : row.Task.Mode == TaskDependencyMode.Soft
+                ? " Мягкая связь: допускается более позднее начало после всех предшественников."
+                : " Начало — следующий рабочий день после последнего предшественника; пауза запрещена.";
             if (project) return (Direction == TemplateDirection.FromFinish ? "При изменении дат пересчитываются связанные задачи; заданное завершение проекта сохраняется." : "При изменении дат пересчитываются связанные задачи; заданное начало проекта сохраняется.") + linkHint;
             string primary = TaskTableRow.DateText(TemplateSchedule.Working(AnchorDate, Direction == TemplateDirection.FromStart ? 1 : -1, settings));
+            if (row.Task.HasSoftOffset)
+                return "Автоматическая мягкая связь. Изменение даты сохраняет правило и рабочий резерв после последнего предшественника." + linkHint;
             if (row.Task.Placement == TemplatePlacement.Automatic)
                 return "Автоматическое размещение. Сохраняется, если выбранные даты воспроизводятся расчётом. Иначе предложена явная привязка. Заданная граница: " + primary + "." + linkHint;
             DateTime boundary = row.Task.Placement == TemplatePlacement.AfterStart
@@ -491,7 +513,11 @@ namespace time_schedule
             var queue = new Queue<long>(excluded);
             while (queue.Count > 0)
                 foreach (long id in children[queue.Dequeue()]) if (excluded.Add(id)) queue.Enqueue(id);
-            using (var dialog = new TemplatePredecessorForm(all, rows[0].Task.Previous, excluded))
+            var visual = table.Items.Where(r => !r.ReadOnly).ToDictionary(r => r.Task.Id);
+            var numbers = all.Select((t, i) => new { t.Id, Number = i + 1 }).ToDictionary(t => t.Id, t => t.Number);
+            var choices = all.Select(t => visual.TryGetValue(t.Id, out TemplateTableRow row) ? row :
+                new TemplateTableRow { Task = t, Number = numbers[t.Id], Previous = TemplateTable.PreviousText(t, numbers) });
+            using (var dialog = new TemplatePredecessorForm(choices, rows[0].Task.Previous, excluded, project, settings.Tree))
                 return dialog.ShowDialog(this) == DialogResult.OK ? dialog.Value : null;
         }
 
@@ -501,6 +527,13 @@ namespace time_schedule
             var t = row.Task;
             switch (field)
             {
+                case TemplateField.Tags: t.Tags = TaskMetadata.TagsFromText(value); break;
+                case TemplateField.Comment: t.Comment = value; break;
+                case TemplateField.Dependency:
+                    t.Mode = t.Previous.Count == 0 ? TaskDependencyMode.Unspecified :
+                        value == TaskMetadata.DependencyLabel(TaskDependencyMode.Hard) ? TaskDependencyMode.Hard : TaskDependencyMode.Soft;
+                    if (t.Placement == TemplatePlacement.Automatic && !t.HasSoftOffset) t.Offset = 0;
+                    break;
                 case TemplateField.Name: t.Name = value.Trim(); break;
                 case TemplateField.Person: t.Person = value.Trim(); break;
                 case TemplateField.Priority: t.Priority = ParseNumber(value, false); break;
@@ -510,17 +543,19 @@ namespace time_schedule
                     if (project) TemplateSchedule.MoveToOffset(row, ParseNumber(value, false), AnchorDate, Direction, settings);
                     else
                     {
-                        if (t.Placement == TemplatePlacement.Automatic) throw new InvalidDataException(TemplateTable.OffsetHint);
+                        if (t.Placement == TemplatePlacement.Automatic && !t.HasSoftOffset) throw new InvalidDataException(TemplateTable.OffsetHint);
                         t.Offset = ParseNumber(value, false);
                     }
                     break;
                 case TemplateField.Previous:
-                    t.Previous = string.IsNullOrWhiteSpace(value) ? new List<long>() : value.Split(',').Select(v =>
+                    t.Previous = string.IsNullOrWhiteSpace(value) ? new List<long>() : value.Split(new[] { ',', ';' }).Select(v =>
                     {
                         long n = ParseNumber(v, true);
                         if (n > candidate.Count) throw new InvalidDataException("Нет задачи с номером " + n);
                         return candidate[(int)n - 1].Task.Id;
                     }).ToList();
+                    if (t.Previous.Count == 0) { t.Mode = TaskDependencyMode.Unspecified; if (t.Placement == TemplatePlacement.Automatic) t.Offset = 0; }
+                    else if (t.Mode == TaskDependencyMode.Unspecified) t.Mode = TaskDependencyMode.Soft;
                     if (project && t.Previous.Count > 0) { t.Placement = TemplatePlacement.Automatic; t.Offset = 0; }
                     break;
                 case TemplateField.Project: row.ProjectPaths = value; break;
@@ -575,9 +610,10 @@ namespace time_schedule
             foreach (var t in previewExisting)
             {
                 var task = new TemplateTask { Id = -t.Number, Name = t.Name, Person = t.PersonFamaly,
-                    Days = t.CountWorkingDays, Priority = t.Priority, Argb = t.Color.ToArgb() };
+                    Days = t.CountWorkingDays, Priority = t.Priority, Argb = t.Color.ToArgb(),
+                    Tags = t.Tags.ToArray(), Comment = t.Comment, Mode = t.DependencyMode, Previous = t.Predecessors.ToList() };
                 yield return new TemplateTableRow { Task = task, Number = t.Number, ReadOnly = true,
-                    Previous = t.TaskNumberAfter == 0 ? "" : t.TaskNumberAfter.ToString(), Check = "Существующая — только просмотр",
+                    Previous = t.Predecessors.Count == 0 ? "" : TaskMetadata.PredecessorText(t.Predecessors), Check = "Существующая — только просмотр",
                     Plan = new TemplatePlanRow { Task = task, Start = t.DateStart, Finish = t.DateFinish,
                         ProjectPaths = TaskProjectPaths.Format(t.GetTreeProjects()) } };
             }
